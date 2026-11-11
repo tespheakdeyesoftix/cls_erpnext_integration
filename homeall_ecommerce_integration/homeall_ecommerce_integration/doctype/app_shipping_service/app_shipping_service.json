@@ -1,0 +1,141 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "autoname": "UUID",
+ "creation": "2026-11-05 15:56:29.351290",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "is_enabled",
+  "business_profile",
+  "provider",
+  "service_code",
+  "service_name",
+  "lead_time_description",
+  "supports_sold_chain",
+  "max_package_weight_kg",
+  "uses_volumetric_weight",
+  "volumetric_divisor_override",
+  "weight_rounding_increment_kg",
+  "minimum_billable_weight_kg",
+  "is_synced"
+ ],
+ "fields": [
+  {
+   "fieldname": "provider",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Provider",
+   "options": "App Shipping Provider",
+   "reqd": 1
+  },
+  {
+   "fieldname": "service_code",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Service Code",
+   "reqd": 1
+  },
+  {
+   "fieldname": "service_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Service Name",
+   "reqd": 1
+  },
+  {
+   "fieldname": "lead_time_description",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Lead Time Description",
+   "placeholder": "1\u20133 days"
+  },
+  {
+   "default": "0",
+   "fieldname": "supports_sold_chain",
+   "fieldtype": "Check",
+   "label": "Supports Sold Chain"
+  },
+  {
+   "fieldname": "max_package_weight_kg",
+   "fieldtype": "Float",
+   "label": "Max Package Weight KG"
+  },
+  {
+   "default": "0",
+   "fieldname": "uses_volumetric_weight",
+   "fieldtype": "Check",
+   "label": "Uses Volumetric Weight"
+  },
+  {
+   "fetch_from": "provider.volumetric_divisor",
+   "fetch_if_empty": 1,
+   "fieldname": "volumetric_divisor_override",
+   "fieldtype": "Float",
+   "label": "Volumetric Divisor Override"
+  },
+  {
+   "description": "Weight Rounding Increment KG defines the weight interval used to round up the billable weight before calculating the shipping fee.\n\nFor example, if the courier charges in increments of 0.5 kg, any weight between increments is rounded up to the next 0.5 kg.",
+   "fieldname": "weight_rounding_increment_kg",
+   "fieldtype": "Float",
+   "label": "Weight Rounding Increment KG"
+  },
+  {
+   "description": "Minimum Billable Weight KG means the minimum weight a courier will charge for, even if the actual package weighs less.\n\nFor example, if the minimum billable weight is 1 kg, a package weighing only 0.3 kg will still be charged as 1 kg.",
+   "fieldname": "minimum_billable_weight_kg",
+   "fieldtype": "Float",
+   "label": "Minimum Billable Weight KG"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Is Enabled"
+  },
+  {
+   "fieldname": "business_profile",
+   "fieldtype": "Link",
+   "label": "Business Profile",
+   "options": "Business Profile",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "is_synced",
+   "fieldtype": "Check",
+   "label": "Is Synced"
+  }
+ ],
+ "grid_page_length": 50,
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-11-06 14:39:02.213985",
+ "modified_by": "Administrator",
+ "module": "Homeall Ecommerce Integration",
+ "name": "App Shipping Service",
+ "naming_rule": "UUID",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "show_title_field_in_link": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "service_name"
+}

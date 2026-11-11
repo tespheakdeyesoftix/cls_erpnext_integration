@@ -1,0 +1,243 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "autoname": "UUID",
+ "creation": "2026-11-05 17:03:12.005467",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "is_enabled",
+  "business_profile",
+  "rule_code",
+  "rule_name",
+  "service",
+  "zone",
+  "package_group",
+  "shipping_class",
+  "package_type",
+  "fee_family",
+  "priority",
+  "stack_mode",
+  "valid_from",
+  "valid_to",
+  "rate",
+  "amount",
+  "column_break_orfh",
+  "scope",
+  "stage",
+  "method",
+  "is_synced",
+  "other_tab",
+  "condiction_section",
+  "column_break_silv",
+  "condictions_json",
+  "section_break_zflw",
+  "calculation_json"
+ ],
+ "fields": [
+  {
+   "description": "For example: PP_STANDARD_BASE",
+   "fieldname": "rule_code",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Rule Code"
+  },
+  {
+   "fieldname": "rule_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Rule Name"
+  },
+  {
+   "fieldname": "service",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Service",
+   "options": "App Shipping Service"
+  },
+  {
+   "fieldname": "zone",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Zone",
+   "options": "App Shipping Zone"
+  },
+  {
+   "fieldname": "package_group",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Package Group",
+   "options": "App Shipping Group"
+  },
+  {
+   "fieldname": "shipping_class",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Shipping Class",
+   "options": "App Shipping Class"
+  },
+  {
+   "fieldname": "package_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Package Type",
+   "options": "App Shipping Package Type"
+  },
+  {
+   "default": "Shipment",
+   "description": "\n<p>Scope defines which part of an order or shipment a shipping rule applies to.</p>\n<p>It determines the level at which a fee, surcharge, or discount is calculated.</p>\n\n<p><strong>Order:</strong> Applies once to the entire customer order.</p>\n<p><strong>Shipment:</strong> Applies once to the entire delivery shipment.</p>\n<p><strong>Package Group:</strong> Applies to each matching package group.</p>\n<p><strong>Shipping Class:</strong> Applies to products belonging to the selected shipping class.</p>\n<p><strong>Package:</strong> Applies to each individual physical package.</p>\n",
+   "fieldname": "scope",
+   "fieldtype": "Select",
+   "label": "Scope",
+   "options": "Order\nShipment\nPackage Group\nShipping Class\nPackage"
+  },
+  {
+   "fieldname": "column_break_orfh",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Base",
+   "description": "<p>Stage defines whether a shipping rule adds a base fee, applies an additional charge, or reduces the shipping cost.</p>\n\n<p><strong>Base:</strong> Sets the basic shipping fee before additional charges or discounts.</p>\n<p><strong>Surcharge:</strong> Adds an extra fee to the shipping cost, such as fragile handling or cold-chain delivery.</p>\n<p><strong>Discount:</strong> Reduces the shipping cost, such as promotional or free-shipping discounts.</p>",
+   "fieldname": "stage",
+   "fieldtype": "Select",
+   "label": "Stage",
+   "options": "Base\nSurcharge\nDiscount"
+  },
+  {
+   "default": "Fixed",
+   "description": "\n<p>Method defines how the shipping fee is calculated based on a fixed amount, weight, distance, package quantity, or order value.</p>\n\n<p><strong>Fixed:</strong> Charges a fixed amount regardless of weight or distance.</p>\n<p><strong>Per Kg:</strong> Calculates the fee based on the billable weight in kilograms.</p>\n<p><strong>Per Km:</strong> Calculates the fee based on the delivery distance in kilometers.</p>\n<p><strong>Per Package:</strong> Charges a fee for each physical package.</p>\n<p><strong>Weight Tier:</strong> Calculates the fee based on predefined weight ranges.</p>\n<p><strong>Order Value Tier:</strong> Calculates the fee based on predefined order amount ranges.</p>",
+   "fieldname": "method",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Method",
+   "options": "Fixed\nPer Kg\nPer Km\nPer Package\nWeight Tier\nOrder Value Tier"
+  },
+  {
+   "fieldname": "fee_family",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Fee Family",
+   "options": "Base Delivery\nWeight\nFragile Handling"
+  },
+  {
+   "fieldname": "other_tab",
+   "fieldtype": "Tab Break",
+   "label": "Advance Conditions"
+  },
+  {
+   "fieldname": "column_break_silv",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Big Number WIN",
+   "fieldname": "priority",
+   "fieldtype": "Int",
+   "label": "Priority"
+  },
+  {
+   "description": "<p>Stack Mode defines how this shipping rule is combined with other matching shipping rules.</p>\n\n<p><strong>Exclusive:</strong> Applies this rule instead of other rules in the same fee family. Only the highest-priority matching rule is used.</p>\n\n<p><strong>Add:</strong> Adds this rule's calculated fee to the existing shipping cost.</p>\n\n<p><strong>Discount:</strong> Subtracts this rule's calculated discount from the shipping cost.</p>\n",
+   "fieldname": "stack_mode",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Stack Mode",
+   "options": "Exclusive\nAdd\nDiscount"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Is Enabled"
+  },
+  {
+   "fieldname": "valid_from",
+   "fieldtype": "Date",
+   "label": "Valid From"
+  },
+  {
+   "fieldname": "valid_to",
+   "fieldtype": "Date",
+   "label": "Valid To"
+  },
+  {
+   "default": "{}",
+   "description": "\n<div>\n  <p><strong>Calculation Configuration</strong></p>\n  <p>Defines how the shipping fee, surcharge, or discount is calculated. The JSON structure depends on the selected shipping method.</p>\n\n  <hr>\n\n  <p><strong>Supported Calculation Methods</strong></p>\n\n  <p><strong>Fixed:</strong> Charges a fixed amount.</p>\n  <pre>{\n  \"amount\": 2.00\n}</pre>\n\n  <p><strong>Per Kg:</strong> Calculates the fee based on billable weight.</p>\n  <pre>{\n  \"rate\": 0.50\n}</pre>\n\n  <p><strong>Per Km:</strong> Calculates the fee based on delivery distance.</p>\n  <pre>{\n  \"rate\": 0.30\n}</pre>\n\n  <p><strong>Per Package:</strong> Charges for each physical package.</p>\n  <pre>{\n  \"rate\": 1.00\n}</pre>\n\n  <p><strong>Weight Tier:</strong> Calculates the fee using predefined weight ranges.</p>\n  <pre>{\n  \"tiers\": [\n    {\"min\": 0, \"max\": 5, \"amount\": 2.00},\n    {\"min\": 5, \"max\": 10, \"amount\": 4.00},\n    {\"min\": 10, \"max\": null, \"amount\": 7.00}\n  ]\n}</pre>\n\n  <p><strong>Order Value Tier:</strong> Calculates the fee based on order value ranges.</p>\n  <pre>{\n  \"tiers\": [\n    {\"min\": 0, \"max\": 50, \"amount\": 3.00},\n    {\"min\": 50, \"max\": 100, \"amount\": 2.00},\n    {\"min\": 100, \"max\": null, \"amount\": 0}\n  ]\n}</pre>\n\n  <p><strong>Percentage:</strong> Calculates a fee or discount using a percentage of a selected amount. Use this method for percentage-based surcharges or shipping discounts.</p>\n\n  <p><strong>Example 1 \u2013 Shipping Fee Percentage:</strong> Add a 10% surcharge based on the current shipping fee.</p>\n  <pre>{\n  \"percentage\": 10,\n  \"base\": \"shipping_fee\"\n}</pre>\n  <p>Example: 10 shipping fee \u00d7 10% = 1 surcharge.</p>\n\n  <p><strong>Example 2 \u2013 Order Amount Percentage:</strong> Calculate a shipping charge based on 2% of the order amount.</p>\n  <pre>{\n  \"percentage\": 2,\n  \"base\": \"order_amount\",\n  \"min_amount\": 1.00,\n  \"max_amount\": 10.00\n}</pre>\n  <p>Example: 100 order amount \u00d7 2% = 2 shipping charge.</p>\n\n  <p><strong>Example 3 \u2013 Shipping Discount:</strong> Apply a 20% discount to the shipping fee, with a maximum discount of 5.</p>\n  <pre>{\n  \"percentage\": 20,\n  \"base\": \"shipping_fee\",\n  \"max_discount_amount\": 5.00\n}</pre>\n  <p>Example: 30 shipping fee \u00d7 20% = 6, but the discount is capped at 5.</p>\n\n  <hr>\n\n  <p><strong>Optional Configuration Fields</strong></p>\n  <ul>\n    <li><code>amount</code>: Fixed fee or discount amount.</li>\n    <li><code>rate</code>: Rate per kilogram, kilometer, or package.</li>\n    <li><code>percentage</code>: Percentage used for calculation.</li>\n    <li><code>base</code>: Calculation base, such as <code>shipping_fee</code>, <code>order_amount</code>, or <code>base_fee</code>.</li>\n    <li><code>tiers</code>: List of predefined calculation ranges.</li>\n    <li><code>min_amount</code>: Minimum calculated fee.</li>\n    <li><code>max_amount</code>: Maximum calculated fee.</li>\n    <li><code>max_discount_amount</code>: Maximum discount allowed.</li>\n    <li><code>rounding_method</code>: No Rounding, Round Up, Round Down, or Nearest.</li>\n    <li><code>rounding_precision</code>: Number of decimal places.</li>\n  </ul>\n\n  <p><strong>Important Notes</strong></p>\n  <ul>\n    <li>Use valid JSON format.</li>\n    <li>Tier ranges use inclusive minimum and exclusive maximum values.</li>\n    <li>Leave optional fields out when they are not needed.</li>\n    <li>The selected Method determines which calculation fields are required.</li>\n    <li>Stage determines whether the result is a base fee, surcharge, or discount.</li>\n    <li>Scope determines where the calculation is applied.</li>\n  </ul>\n</div>\n",
+   "fieldname": "calculation_json",
+   "fieldtype": "JSON",
+   "label": "Calculation Json"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "section_break_zflw",
+   "fieldtype": "Section Break",
+   "label": "Calculation Rule"
+  },
+  {
+   "fieldname": "rate",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Rate"
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Amount"
+  },
+  {
+   "fieldname": "condiction_section",
+   "fieldtype": "Section Break",
+   "label": "Condictions"
+  },
+  {
+   "default": "{}",
+   "description": "<div>\n  <p><strong>Shipping Rule Conditions</strong></p>\n  <p>All conditions below must be satisfied for this shipping rule to apply.</p>\n\n  <ul>\n    <li><strong>min_order_amount:</strong> 50</li>\n    <li><strong>max_order_amount:</strong> 500</li>\n    <li><strong>min_weight_kg:</strong> 1</li>\n    <li><strong>max_weight_kg:</strong> 25</li>\n    <li><strong>min_distance_km:</strong> 5</li>\n    <li><strong>max_distance_km:</strong> 30</li>\n    <li><strong>min_package_count:</strong> 2</li>\n    <li><strong>max_package_count:</strong> 10</li>\n    <li><strong>requires_cold_chain:</strong> false</li>\n    <li><strong>requires_fragile_handling:</strong> true</li>\n    <li><strong>payment_method:</strong> COD</li>\n    <li><strong>customer_group:</strong> Wholesale</li>\n    <li><strong>customer_type:</strong> Business</li>\n  </ul>\n</div>",
+   "fieldname": "condictions_json",
+   "fieldtype": "JSON",
+   "label": "Condictions Json"
+  },
+  {
+   "fieldname": "business_profile",
+   "fieldtype": "Link",
+   "label": "Business Profile",
+   "options": "Business Profile",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "is_synced",
+   "fieldtype": "Check",
+   "label": "Is Synced"
+  }
+ ],
+ "grid_page_length": 50,
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-11-06 14:38:17.835655",
+ "modified_by": "Administrator",
+ "module": "Homeall Ecommerce Integration",
+ "name": "App Shipping Rate Rule",
+ "naming_rule": "UUID",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "rule_name"
+}

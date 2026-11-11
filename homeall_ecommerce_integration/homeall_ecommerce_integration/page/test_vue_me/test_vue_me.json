@@ -1,0 +1,21 @@
+{
+ "content": null,
+ "creation": "2026-11-02 17:28:05.869150",
+ "docstatus": 0,
+ "doctype": "Page",
+ "idx": 0,
+ "modified": "2026-11-02 17:28:05.869150",
+ "modified_by": "Administrator",
+ "module": "Homeall Ecommerce Integration",
+ "name": "test-vue-me",
+ "owner": "Administrator",
+ "page_name": "test-vue-me",
+ "roles": [],
+ "script": null,
+ "shared_page": 0,
+ "standard": "Yes",
+ "style": null,
+ "system_page": 1,
+ "title": "test vue page",
+ "type": "Frappe UI"
+}

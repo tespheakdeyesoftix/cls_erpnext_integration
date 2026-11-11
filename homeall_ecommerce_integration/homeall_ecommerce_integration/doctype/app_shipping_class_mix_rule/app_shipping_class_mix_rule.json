@@ -1,0 +1,99 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "autoname": "UUID",
+ "creation": "2026-11-06 10:54:15.551857",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "is_enabled",
+  "business_profile",
+  "class_a",
+  "class_b",
+  "allow_mix",
+  "max_combined_weight_kg",
+  "is_synced"
+ ],
+ "fields": [
+  {
+   "default": "1",
+   "fieldname": "is_enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Is Enabled"
+  },
+  {
+   "fieldname": "class_a",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Class A",
+   "link_filters": "[]",
+   "options": "App Shipping Class"
+  },
+  {
+   "fieldname": "class_b",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Class B",
+   "link_filters": "[[\"App Shipping Class\",\"allow_same_class_mix\",\"=\",1]]",
+   "options": "App Shipping Class"
+  },
+  {
+   "default": "0",
+   "fieldname": "allow_mix",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Allow Mix"
+  },
+  {
+   "fieldname": "max_combined_weight_kg",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Max Combined Weight KG"
+  },
+  {
+   "fieldname": "business_profile",
+   "fieldtype": "Link",
+   "label": "Business Profile",
+   "options": "Business Profile",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "is_synced",
+   "fieldtype": "Check",
+   "label": "Is Synced"
+  }
+ ],
+ "grid_page_length": 50,
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-11-06 14:37:28.709171",
+ "modified_by": "Administrator",
+ "module": "Homeall Ecommerce Integration",
+ "name": "App Shipping Class Mix Rule",
+ "naming_rule": "UUID",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "show_title_field_in_link": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "class_a"
+}

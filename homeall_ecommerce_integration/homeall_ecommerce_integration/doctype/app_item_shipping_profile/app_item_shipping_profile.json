@@ -1,0 +1,104 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "autoname": "UUID",
+ "creation": "2026-11-05 15:23:15.096848",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "unit",
+  "shipping_class",
+  "gross_weight_kg",
+  "length_cm",
+  "width_cm",
+  "height_cm",
+  "preferred_package_type",
+  "packing_mode",
+  "units_per_package"
+ ],
+ "fields": [
+  {
+   "fieldname": "unit",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Unit",
+   "options": "UOM",
+   "reqd": 1
+  },
+  {
+   "fieldname": "shipping_class",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Shipping Class",
+   "options": "App Shipping Class"
+  },
+  {
+   "description": "Total weight of the product plus its packaging",
+   "fieldname": "gross_weight_kg",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Gross Weight KG",
+   "reqd": 1
+  },
+  {
+   "fieldname": "length_cm",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Length CM",
+   "reqd": 1
+  },
+  {
+   "fieldname": "width_cm",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Width CM",
+   "reqd": 1
+  },
+  {
+   "fieldname": "height_cm",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Height CM",
+   "reqd": 1
+  },
+  {
+   "fieldname": "preferred_package_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Preferred Package Type",
+   "options": "App Shipping Package Type"
+  },
+  {
+   "default": "Needs Outer Package",
+   "fieldname": "packing_mode",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Packing Mode",
+   "options": "Needs Outer Package\nShips As Is"
+  },
+  {
+   "fieldname": "units_per_package",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Units Per Package"
+  }
+ ],
+ "grid_page_length": 50,
+ "istable": 1,
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-11-05 15:39:23.295878",
+ "modified_by": "Administrator",
+ "module": "Homeall Ecommerce Integration",
+ "name": "App Item Shipping Profile",
+ "naming_rule": "UUID",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

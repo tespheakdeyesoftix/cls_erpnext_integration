@@ -1,0 +1,90 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "autoname": "UUID",
+ "creation": "2026-11-05 15:50:24.643031",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "is_enable",
+  "business_profile",
+  "provider_name",
+  "provider_type",
+  "volumetric_divisor",
+  "is_synced"
+ ],
+ "fields": [
+  {
+   "default": "1",
+   "fieldname": "is_enable",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Is Enable"
+  },
+  {
+   "fieldname": "provider_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Provider Name"
+  },
+  {
+   "fieldname": "provider_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Provider Type",
+   "options": "Own Fleet\nThird Party",
+   "reqd": 1
+  },
+  {
+   "description": "Volumetric Divisor is a number used to calculate volumetric weight (dimensional weight) based on package dimensions.\nCouriers use it because a large, lightweight package occupies more vehicle space than a small, heavy package.",
+   "fieldname": "volumetric_divisor",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Volumetric Divisor"
+  },
+  {
+   "fieldname": "business_profile",
+   "fieldtype": "Link",
+   "label": "Business Profile",
+   "options": "Business Profile",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "is_synced",
+   "fieldtype": "Check",
+   "label": "Is Synced"
+  }
+ ],
+ "grid_page_length": 50,
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-11-06 14:39:46.605514",
+ "modified_by": "Administrator",
+ "module": "Homeall Ecommerce Integration",
+ "name": "App Shipping Provider",
+ "naming_rule": "UUID",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "show_title_field_in_link": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "provider_name"
+}

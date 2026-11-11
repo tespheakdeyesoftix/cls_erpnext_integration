@@ -907,7 +907,13 @@ def item_to_product(item, supabase_id, currency):
         "show_free_delivery_badge": item.custom_show_free_delivery_badge or 0,
         "show_cod_badge": item.custom_show_cod_badge or 0,
         "availability_status": item.custom_availability_status or "in_stock",
-        "search_text":item.custom_search_text or f"{item.name} {item.item_name}"
+        "search_text":item.custom_search_text or f"{item.name} {item.item_name}",
+        "weight_per_unit":item.weight_per_unit,
+        "weight_uom":item.weight_uom,
+        "requires_shipping": item.custom_requires_shipping,
+        "shipping_class":item.custom_shipping_class,
+        "default_package_type":item.custom_default_package_type
+        
     } 
     
     
