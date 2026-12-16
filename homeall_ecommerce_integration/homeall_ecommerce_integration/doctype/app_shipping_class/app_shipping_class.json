@@ -13,6 +13,7 @@
   "package_group",
   "allow_same_class_mix",
   "is_fragile",
+  "requires_cold_chain",
   "handling_notes",
   "is_synced"
  ],
@@ -69,12 +70,18 @@
    "fieldname": "is_synced",
    "fieldtype": "Check",
    "label": "Is Synced"
+  },
+  {
+   "default": "0",
+   "fieldname": "requires_cold_chain",
+   "fieldtype": "Check",
+   "label": "Requires Cold Chain"
   }
  ],
  "grid_page_length": 50,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-11-06 14:40:45.053525",
+ "modified": "2026-11-18 16:31:46.820951",
  "modified_by": "Administrator",
  "module": "Homeall Ecommerce Integration",
  "name": "App Shipping Class",

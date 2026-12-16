@@ -111,7 +111,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Method",
-   "options": "Fixed\nPer Kg\nPer Km\nPer Package\nWeight Tier\nOrder Value Tier"
+   "options": "Fixed\nPer Kg\nPer Km\nPer Package\nWeight Tier\nOrder Value Tier\nPercentage"
   },
   {
    "fieldname": "fee_family",

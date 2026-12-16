@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -18,6 +19,7 @@ ORDER_FIELDS = (
 	"erp_sync_status,request_items,created_at,updated_at,delivery_address_snapshot,"
 	"payment_method,payment_status,note,erp_customer,pricing_user_type_name,"
 	"discount_amount,product_discount_amount,cart_discount_amount,"
+	"shipping_amount,shipping_snapshot,"
 	"payment_transaction_id,payment_reference,payment_expires_at,payment_qr_image_url,"
 	"items:order_items(*),applied_cart_promotions:order_promotions(*)"
 )
@@ -56,6 +58,46 @@ def get_order(order_id: str) -> dict[str, Any]:
 	order = rows[0]
 	order["status_history"] = _get_status_history(order_id, client)
 	return order
+
+
+@frappe.whitelist(methods=["GET"])
+def get_sales_order_export(order_id: str) -> dict[str, Any]:
+	"""Return the agreed prices and shipping instructions for the Sales Order writer."""
+	_require_staff()
+	order_id = _validate_order_id(order_id)
+	fields = (
+		"id,erp_customer,currency,shipping_amount,shipping_snapshot,tax_amount,total_amount,"
+		"items:order_items(id,erp_item_code,uom,quantity,line_total,line_type,shipping_warehouse)"
+	)
+	rows = init_supabase().table("orders").select(fields).eq("id", order_id).limit(1).execute().data or []
+	if not rows:
+		frappe.throw(_("Order not found."), frappe.DoesNotExistError)
+	order = rows[0]
+	snapshot = order.get("shipping_snapshot")
+	shipping_amount = Decimal(str(order["shipping_amount"]))
+	lines = []
+	line_sum = Decimal(0)
+	for item in _get_order_items(order):
+		quantity = Decimal(str(item["quantity"]))
+		amount = Decimal(str(item["line_total"]))
+		warehouse = item.get("shipping_warehouse")
+		if snapshot and not warehouse:
+			frappe.throw(_("An order item is missing its saved ERP warehouse."))
+		line_sum += amount
+		lines.append({
+			"order_item_id": item["id"], "item_code": item["erp_item_code"],
+			"uom": item["uom"], "qty": str(quantity), "rate": str(amount / quantity),
+			"agreed_amount": str(amount), "is_free_item": int(item["line_type"] == "free"),
+			"warehouse": warehouse,
+		})
+	if line_sum + shipping_amount + Decimal(str(order["tax_amount"])) != Decimal(str(order["total_amount"])):
+		frappe.throw(_("The saved order charges do not reconcile with the order total."))
+	return {
+		"order_id": order_id, "customer": order["erp_customer"], "currency": order["currency"], "items": lines,
+		"shipping_service": snapshot.get("service_name") if snapshot else None,
+		"shipping_charge": {"charge_type": "Actual", "tax_amount": str(shipping_amount)} if snapshot else None,
+		"order_total": str(order["total_amount"]),
+	}
 
 
 def _parse_date(value: str | None, label: str) -> date | None:

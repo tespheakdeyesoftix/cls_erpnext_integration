@@ -19,7 +19,8 @@
   "volumetric_divisor_override",
   "weight_rounding_increment_kg",
   "minimum_billable_weight_kg",
-  "is_synced"
+  "is_synced",
+  "photo"
  ],
  "fields": [
   {
@@ -106,12 +107,20 @@
    "fieldname": "is_synced",
    "fieldtype": "Check",
    "label": "Is Synced"
+  },
+  {
+   "fieldname": "photo",
+   "fieldtype": "Attach Image",
+   "hidden": 1,
+   "label": "Photo"
   }
  ],
  "grid_page_length": 50,
+ "image_field": "photo",
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-11-06 14:39:02.213985",
+ "make_attachments_public": 1,
+ "modified": "2026-11-12 16:02:58.747294",
  "modified_by": "Administrator",
  "module": "Homeall Ecommerce Integration",
  "name": "App Shipping Service",

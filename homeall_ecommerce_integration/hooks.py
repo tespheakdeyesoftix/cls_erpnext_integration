@@ -244,6 +244,8 @@ r2_upload_doctypes = {
     "Item Group": {"folder": "other"},
     "App Open Ads": {"folder": "other"},
     "Brand": {"folder": "other"},
+    "App Shipping Provider": {"folder": "other"},
+    "App Shipping Service": {"folder": "other"},
     "App User":{"folder":"profiles"}
 }
 

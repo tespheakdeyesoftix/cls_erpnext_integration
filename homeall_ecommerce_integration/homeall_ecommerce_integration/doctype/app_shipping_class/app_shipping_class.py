@@ -22,6 +22,7 @@ class AppShippingClass(Document):
 		is_fragile: DF.Check
 		is_synced: DF.Check
 		package_group: DF.Link
+		requires_cold_chain: DF.Check
 	# end: auto-generated types
 
 	_DOCTYPE_NAME = "App Shipping Class"

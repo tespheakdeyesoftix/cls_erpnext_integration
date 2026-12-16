@@ -20,6 +20,7 @@ class AppShippingService(Document):
 		lead_time_description: DF.Data | None
 		max_package_weight_kg: DF.Float
 		minimum_billable_weight_kg: DF.Float
+		photo: DF.AttachImage | None
 		provider: DF.Link
 		service_code: DF.Data
 		service_name: DF.Data

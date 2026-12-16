@@ -17,6 +17,7 @@ class AppShippingProvider(Document):
 		business_profile: DF.Link
 		is_enable: DF.Check
 		is_synced: DF.Check
+		photo: DF.AttachImage | None
 		provider_name: DF.Data | None
 		provider_type: DF.Literal["Own Fleet", "Third Party"]
 		volumetric_divisor: DF.Float

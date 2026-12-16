@@ -692,6 +692,9 @@ class AppUser(Document):
 			)
 
 	def _build_profile_payload(self) -> dict:
+		shipping = frappe.db.get_value(
+			"Customer", self.party, ["customer_type", "customer_group"], as_dict=True,
+		) if self.party else None
 		return {
 			"username": self.username,
 			"full_name": self.full_name,
@@ -699,6 +702,8 @@ class AppUser(Document):
 			# Never copy the synthetic Auth email into the public profile.
 			"email": self.email_address,
 			"erp_customer": self.party or None,
+			"shipping_customer_type": shipping.customer_type if shipping else None,
+			"shipping_customer_group": shipping.customer_group if shipping else None,
 			"is_dsku_user": bool(cint(self.is_dsku_user)),
 			"default_price_list_id": self._get_price_list_id(),
 			"user_type_id": self._get_user_type_id(),
