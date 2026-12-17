@@ -9,3 +9,4 @@
 # Patches added in this section will be executed after fixtures and customizations
 # (Custom Field, Property Setter, etc) are synced
 homeall_ecommerce_integration.patches.v1_0.normalize_address_fields
+homeall_ecommerce_integration.patches.v1_1.create_user_price_rules_field
