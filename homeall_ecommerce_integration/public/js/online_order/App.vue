@@ -15,7 +15,7 @@ function updateDetailOpen(open) {
 	store.state.detailOpen = open;
 	if (open) return;
 	const url = new URL(window.location.href);
-	if (url.pathname !== '/desk/online-order') return;
+	if (!/^\/desk\/(?:[^/]+\/)?online-order$/.test(url.pathname)) return;
 	url.searchParams.delete('order');
 	url.searchParams.delete('homeall_event');
 	window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);

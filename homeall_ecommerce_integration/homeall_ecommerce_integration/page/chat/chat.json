@@ -4,7 +4,7 @@
  "docstatus": 0,
  "doctype": "Page",
  "idx": 0,
- "modified": "2026-10-23 16:19:14.384615",
+ "modified": "2026-12-28 10:42:43.687533",
  "modified_by": "Administrator",
  "module": "Homeall Ecommerce Integration",
  "name": "chat",
@@ -15,7 +15,6 @@
  "shared_page": 0,
  "standard": "Yes",
  "style": null,
- "system_page": 1,
- "title": "Chat",
- "type": ""
+ "system_page": 0,
+ "title": "Chat"
 }

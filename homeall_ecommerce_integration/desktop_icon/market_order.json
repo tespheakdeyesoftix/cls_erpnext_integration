@@ -1,0 +1,21 @@
+{
+ "app": "homeall_ecommerce_integration",
+ "bg_color": "blue",
+ "creation": "2026-12-28 11:00:00.000000",
+ "docstatus": 0,
+ "doctype": "Desktop Icon",
+ "hidden": 0,
+ "icon": "store",
+ "icon_type": "Link",
+ "idx": 0,
+ "label": "Market Order",
+ "link_to": "Market Order",
+ "link_type": "Workspace Sidebar",
+ "modified": "2026-12-28 11:00:00.000000",
+ "modified_by": "Administrator",
+ "name": "Market Order",
+ "owner": "Administrator",
+ "restrict_removal": 0,
+ "roles": [],
+ "standard": 1
+}
