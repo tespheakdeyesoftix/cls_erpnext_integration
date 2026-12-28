@@ -912,6 +912,9 @@ def item_to_product(item, supabase_id, currency):
         "rating":item.custom_rating or 0,
         "total_review": item.custom_total_review or 0,
         "is_verify": item.custom_is_verify or 0,
+        "allow_promotion": item.custom_allow_promotion,
+        "is_recommend": item.custom_allow_promotion,
+        "is_package_only": item.custom_is_package
         
     } 
     
