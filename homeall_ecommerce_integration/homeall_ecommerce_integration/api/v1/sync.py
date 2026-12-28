@@ -839,6 +839,7 @@ def prepare_item_group_data(item_group, supabase_id, parent_supabase_id):
         "is_active": bool(item_group.custom_is_active),
         "is_feature":bool(item_group.custom_is_feature),
         "background_color": item_group.custom_background_color,
+        "rating":item_group.custom_rating or 0
     }
     return data
 
@@ -908,6 +909,9 @@ def item_to_product(item, supabase_id, currency):
         "show_cod_badge": item.custom_show_cod_badge or 0,
         "availability_status": item.custom_availability_status or "in_stock",
         "search_text":item.custom_search_text or f"{item.name} {item.item_name}",
+        "rating":item.custom_rating or 0,
+        "total_review": item.custom_total_review or 0,
+        "is_verify": item.custom_is_verify or 0,
         
     } 
     
