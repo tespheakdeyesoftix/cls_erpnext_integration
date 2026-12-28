@@ -5,6 +5,7 @@ import json
 from copy import deepcopy
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
+from datetime import date, datetime, time, timedelta
 
 import frappe
 from frappe import _
@@ -35,14 +36,16 @@ class AppOpenAds(Document):
 		artwork: DF.JSON | None
 		display_mode: DF.Literal["fullscreen", "modal"]
 		display_seconds: DF.Int
-		ends_at: DF.Datetime
+		end_date: DF.Date | None
+		ends_at: DF.Time
 		frequency: DF.Literal["every_launch", "once_per_session", "once_per_day", "once_per_campaign"]
 		name1: DF.Data
 		note: DF.SmallText | None
 		photo: DF.AttachImage | None
 		priority: DF.Int
 		skip_delay_second: DF.Int
-		starts_at: DF.Datetime
+		start_date: DF.Date | None
+		starts_at: DF.Time
 	# end: auto-generated types
 
 	def validate(self):
@@ -97,16 +100,51 @@ def _upsert_ad(doc):
 	return {"success": True, "id": doc.name}
 
 
+def _ad_time(value, label):
+    try:
+        if isinstance(value, timedelta):
+            if value.days != 0:
+                raise ValueError
+            value = (datetime.min + value).time()
+
+        parsed = value if isinstance(value, time) else time.fromisoformat(str(value).strip())
+        if parsed.tzinfo is not None:
+            raise ValueError
+        return parsed
+    except ValueError:
+        frappe.throw(_("{0} must be a valid time, such as 07:00:00.").format(label))
+
+
+def _ad_date(value, label):
+    if not value:
+        return None
+
+    try:
+        if isinstance(value, datetime):
+            return value.date()
+        return date.fromisoformat(str(value).strip())
+    except ValueError:
+        frappe.throw(_("{0} must be a valid date.").format(label))
+
+
+
 def prepare_record(doc):
 	"""Map the ERP document to the app schema, keeping its UUID stable for retries."""
 	_validate_id(doc.name)
 	if doc.get("app_targets") not in APP_TARGETS:
 		frappe.throw(_("Select App Targets before saving the ad."))
 
-	starts_at = _timestamp(doc.get("starts_at"))
-	ends_at = _timestamp(doc.get("ends_at"))
+	starts_at = _ad_time(doc.get("starts_at"), _("Starts At"))
+	ends_at = _ad_time(doc.get("ends_at"), _("Ends At"))
+	start_date = _ad_date(doc.get("start_date"), _("Start Date"))
+	end_date = _ad_date(doc.get("end_date"), _("End Date"))
+
 	if ends_at <= starts_at:
 		frappe.throw(_("Ends At must be after Starts At."))
+
+	if start_date and end_date and end_date < start_date:
+		frappe.throw(_("End Date must be on or after Start Date."))
+		
 
 	display_seconds = cint(doc.get("display_seconds"))
 	skip_delay_seconds = cint(doc.get("skip_delay_second"))
@@ -137,6 +175,8 @@ def prepare_record(doc):
 		"status": "published",
 		"starts_at": starts_at.isoformat(),
 		"ends_at": ends_at.isoformat(),
+		"start_date": start_date.isoformat() if start_date else None,
+		"end_date": end_date.isoformat() if end_date else None,
 		"priority": cint(doc.get("priority")),
 		"display_mode": doc.get("display_mode") or "fullscreen",
 		"display_seconds": display_seconds,
