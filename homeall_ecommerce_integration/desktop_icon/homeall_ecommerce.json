@@ -1,0 +1,31 @@
+{
+ "app": "homeall_ecommerce_integration",
+ "bg_color": "gray",
+ "creation": "2026-10-07 10:27:25.181973",
+ "docstatus": 0,
+ "doctype": "Desktop Icon",
+ "hidden": 0,
+ "icon_type": "App",
+ "idx": 0,
+ "label": "Homeall eCommerce",
+ "link": "/desk/sync-history",
+ "link_type": "External",
+ "logo_url": "/assets/homeall_ecommerce_integration/icons/logo.jpg",
+ "modified": "2026-12-28 12:11:52.555479",
+ "modified_by": "Administrator",
+ "name": "Homeall eCommerce",
+ "owner": "Administrator",
+ "restrict_removal": 0,
+ "roles": [
+  {
+   "role": "IT Management"
+  },
+  {
+   "role": "Item Manager"
+  },
+  {
+   "role": "Administrator"
+  }
+ ],
+ "standard": 1
+}

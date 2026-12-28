@@ -360,24 +360,6 @@
    "is_default_module": 0,
    "item_type": "Page",
    "keep_closed": 0,
-   "label": "test vue page",
-   "link_doctype": "Page",
-   "link_to": "test-vue-me",
-   "link_type": "Page",
-   "open_in_new_tab": 1,
-   "show_arrow": 0,
-   "type": "Link"
-  },
-  {
-   "added": 0,
-   "child": 1,
-   "collapsible": 1,
-   "hidden": 0,
-   "icon": "panel-top",
-   "indent": 0,
-   "is_default_module": 0,
-   "item_type": "Page",
-   "keep_closed": 0,
    "label": "DSKU Mobile Home Setting",
    "link_doctype": "Page",
    "link_to": "dsku-mobile-home-set",
@@ -387,7 +369,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-26 09:32:05.559308",
+ "modified": "2026-12-28 11:55:08.670491",
  "modified_by": "Administrator",
  "module": "Homeall Ecommerce Integration",
  "name": "Homeall Ecommerce Integration",
