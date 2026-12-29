@@ -1,5 +1,6 @@
-from promotions.promotion import calculate_promotion
-
+# from promotions.promotion import calculate_promotion
+import frappe
+from homeall_ecommerce_integration.api.sale_forces.v1.setting import FALLBACK_PRICE_LIST
 
 # cache naming structure
 
@@ -26,9 +27,8 @@ from promotions.promotion import calculate_promotion
 
 def get_category():
     # discuss about category to show in sale force
-    # add custom file to categpory
+    # add custom field to category
     # add sellforce single doctype setting
-
     pass
 
 def get_product(context:dict):

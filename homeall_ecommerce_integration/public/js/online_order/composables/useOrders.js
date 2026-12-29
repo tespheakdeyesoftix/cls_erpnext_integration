@@ -85,10 +85,15 @@ export function useOrders() {
 
 	function applyOrderStatusResult(orderId, result) {
 		const listOrder = state.orders.find((order) => order.id === orderId);
-		if (listOrder && result.status) listOrder.status = result.status;
+		const changes = Object.fromEntries(
+			["status", "sales_invoice", "erp_order_number", "erp_sync_status"]
+				.filter((field) => result[field])
+				.map((field) => [field, result[field]]),
+		);
+		if (listOrder) Object.assign(listOrder, changes);
 
 		if (state.selectedOrder?.id !== orderId) return;
-		if (result.status) state.selectedOrder.status = result.status;
+		Object.assign(state.selectedOrder, changes);
 		state.selectedOrder.status_history = result.history || [];
 	}
 
@@ -139,6 +144,12 @@ export function useOrders() {
 
 			const result = response.message || {};
 			applyOrderStatusResult(orderId, result);
+			if (result.invoice_created) {
+				frappe.show_alert({
+					message: `បានបង្កើតវិក្កយបត្រលក់ព្រាង ${result.sales_invoice}`,
+					indicator: "green",
+				});
+			}
 			return result;
 		} catch (error) {
 			state.detailError =

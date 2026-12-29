@@ -9,7 +9,13 @@ from uuid import UUID, uuid4
 import frappe
 from frappe import _
 from frappe.utils import cint, cstr, getdate
+from frappe.utils.synchronization import filelock
 
+from homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.order_invoice import (
+	INVOICE_STATUSES,
+	create_draft_invoice,
+	get_order_invoice,
+)
 from homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync import init_supabase
 
 MAX_PAGE_SIZE = 100
@@ -57,6 +63,7 @@ def get_order(order_id: str) -> dict[str, Any]:
 	_enrich_order_items(rows)
 	order = rows[0]
 	order["status_history"] = _get_status_history(order_id, client)
+	order["sales_invoice"] = get_order_invoice(order_id)
 	return order
 
 
@@ -287,6 +294,7 @@ def get_order_status_history(order_id: str) -> dict[str, Any]:
 	return {
 		"status": order.get("status"),
 		"history": _get_status_history(order_id, client),
+		"sales_invoice": get_order_invoice(order_id),
 	}
 
 
@@ -306,6 +314,12 @@ def update_order_status(
 	if clean_reason and len(clean_reason) > 2000:
 		frappe.throw(_("មូលហេតុមិនអាចលើសពី ២០០០ តួអក្សរបានទេ"))
 
+	# One change at a time per order, so a double click cannot create two invoices.
+	with filelock(f"online_order_{order_id}"):
+		return _change_order_status(order_id, target_status, clean_reason)
+
+
+def _change_order_status(order_id: str, target_status: str, clean_reason: str | None) -> dict[str, Any]:
 	changed_by = cstr(
 		frappe.db.get_value("User", frappe.session.user, "full_name")
 	).strip() or frappe.session.user
@@ -319,14 +333,27 @@ def update_order_status(
 			"updated": False,
 			"status": previous_status,
 			"history": _get_status_history(order_id, client),
+			"sales_invoice": get_order_invoice(order_id),
 		}
 
 	history_before = _get_status_history(order_id, client)
 	history_ids_before = {row.get("id") for row in history_before}
+
+	# Read with a lock: a plain read could miss an invoice committed while this request waited.
+	sales_invoice = get_order_invoice(order_id, for_update=True)
+	invoice_created = False
+	order_updates = {"status": target_status}
+	if target_status in INVOICE_STATUSES:
+		if not sales_invoice:
+			sales_invoice = create_draft_invoice(client, order_id)
+			invoice_created = True
+		order_updates.update(erp_order_number=sales_invoice, erp_sync_status="synced")
+
+	# If this update fails, the request rolls back and the new draft disappears with it.
 	update_response = (
 		client
 		.table("orders")
-		.update({"status": target_status})
+		.update(order_updates)
 		.eq("id", order_id)
 		.eq("status", previous_status)
 		.execute()
@@ -334,6 +361,9 @@ def update_order_status(
 	if not (update_response.data or []):
 		frappe.throw(_("ស្ថានភាពត្រូវបានផ្លាស់ប្តូររួចហើយ។ សូមផ្ទុកឡើងវិញ ហើយព្យាយាមម្តងទៀត។"))
 
+	if invoice_created:
+		# Supabase now names this invoice, so a later history error must not roll it back.
+		frappe.db.commit()  # nosemgrep
 
 	history_after = _get_status_history(order_id, client)
 	trigger_history = next(
@@ -399,6 +429,8 @@ def update_order_status(
 
 	return {
 		"updated": True,
-		"status": target_status,
 		"history": _get_status_history(order_id, client),
+		"sales_invoice": sales_invoice,
+		"invoice_created": invoice_created,
+		**order_updates,
 	}

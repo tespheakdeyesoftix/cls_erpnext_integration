@@ -112,6 +112,7 @@ function close() {
 										បដិសេធការកុម្ម៉ង
 									</Button>
 								</div>
+								<small class="muted">ការទទួលការកុម្ម៉ងនឹងបង្កើតវិក្កយបត្រលក់ព្រាងក្នុង ERP</small>
 							</div>
 							<form class="status-form" @submit.prevent="submitStatus">
 								<label class="status-field">

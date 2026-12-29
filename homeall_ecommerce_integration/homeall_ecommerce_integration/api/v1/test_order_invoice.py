@@ -1,0 +1,205 @@
+from contextlib import nullcontext
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import MagicMock, patch
+
+from homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1 import order_invoice, orders
+
+ORDER_ID = "00000000-0000-4000-8000-000000001010"
+
+
+class FakeInvoice:
+	"""Record what is set on the invoice, with a fixed total after insert."""
+
+	def __init__(self, grand_total):
+		self.name = "SINV-0001"
+		self.grand_total = grand_total
+		self.flags = SimpleNamespace()
+		self.values = {}
+		self.items = []
+		self.taxes = None
+		self.inserted = False
+
+	def update(self, values):
+		self.values.update(values)
+
+	def append(self, table, row):
+		self.items.append(row)
+
+	def set(self, field, value):
+		setattr(self, field, value)
+
+	def set_missing_values(self):
+		self.taxes = ["default tax"]
+		self.taxes_and_charges = "Default Template"
+
+	def insert(self):
+		self.inserted = True
+
+
+def make_order(**values):
+	return {
+		"id": ORDER_ID, "user_id": "user", "erp_customer": "CUST-1", "currency": "USD",
+		"cart_discount_amount": 2, "tax_amount": 0, "shipping_amount": 1.5, "total_amount": 17.5,
+		"payment_method": "cash_on_delivery", "note": None,
+		"delivery_address_snapshot": {"recipient_name": "Dara", "phone": "+85512000000"},
+		"items": [
+			{"erp_item_code": "A", "line_type": "purchased", "uom": "Box", "quantity": 2,
+			 "base_unit_price": 10, "unit_price": 9, "shipping_warehouse": "Main - H"},
+			{"erp_item_code": "B", "line_type": "free", "uom": "Unit", "quantity": 1,
+			 "base_unit_price": 5, "unit_price": 0, "shipping_warehouse": None},
+		],
+		**values,
+	}
+
+
+class InvoiceTestCase(TestCase):
+	def setUp(self):
+		self.frappe = MagicMock()
+		self.frappe.throw.side_effect = lambda message, *args, **kwargs: (_ for _ in ()).throw(ValueError(message))
+		for mock in (
+			patch.object(order_invoice, "frappe", self.frappe),
+			patch.object(order_invoice, "_", side_effect=lambda text: text),
+		):
+			mock.start()
+			self.addCleanup(mock.stop)
+
+
+class TestResolveCustomer(InvoiceTestCase):
+	def test_order_customer_wins(self):
+		self.assertEqual(order_invoice.resolve_customer(make_order()), "CUST-1")
+		self.frappe.db.get_value.assert_not_called()
+
+	def test_app_user_customer_is_used_when_order_has_none(self):
+		self.frappe.db.get_value.return_value = "CUST-2"
+		self.assertEqual(order_invoice.resolve_customer(make_order(erp_customer=None)), "CUST-2")
+		self.frappe.db.get_value.assert_called_once_with("App User", "user", "party")
+
+	def test_general_customer_by_id_then_by_name(self):
+		self.frappe.db.get_value.return_value = None
+		self.frappe.db.exists.return_value = "App General Customer"
+		self.assertEqual(order_invoice.resolve_customer(make_order(erp_customer=None)), "App General Customer")
+
+		self.frappe.db.exists.return_value = None
+		self.frappe.db.get_value.side_effect = [None, "CUST-GENERAL"]
+		self.assertEqual(order_invoice.resolve_customer(make_order(erp_customer=None)), "CUST-GENERAL")
+
+	def test_missing_general_customer_is_reported(self):
+		self.frappe.db.get_value.return_value = None
+		self.frappe.db.exists.return_value = None
+		with self.assertRaisesRegex(ValueError, "App General Customer"):
+			order_invoice.resolve_customer(make_order(erp_customer=None))
+
+
+class TestCreateDraftInvoice(InvoiceTestCase):
+	def create(self, order, grand_total=16):
+		client = MagicMock()
+		query = client.table.return_value.select.return_value.eq.return_value.limit.return_value
+		query.execute.return_value.data = [order]
+		self.invoice = FakeInvoice(grand_total)
+		self.frappe.new_doc.return_value = self.invoice
+		self.frappe.db.get_value.return_value = "Homeall"
+		with patch("erpnext.stock.get_item_details.get_conversion_factor", return_value={"conversion_factor": 12}):
+			return order_invoice.create_draft_invoice(client, ORDER_ID)
+
+	def test_builds_draft_from_saved_prices_without_delivery_or_tax(self):
+		self.assertEqual(self.create(make_order()), "SINV-0001")
+		values = self.invoice.values
+		self.assertEqual(values["customer"], "CUST-1")
+		self.assertEqual(values["company"], "Homeall")
+		self.assertEqual(values["update_stock"], 1)
+		self.assertEqual(values["discount_amount"], 2)
+		self.assertEqual(values["custom_online_order_id"], ORDER_ID)
+		self.assertIn("Delivery fee not invoiced: 1.5 USD", values["remarks"])
+
+		purchased, gift = self.invoice.items
+		self.assertEqual((purchased["rate"], purchased["price_list_rate"], purchased["discount_amount"]), (9, 10, 1))
+		self.assertEqual((purchased["warehouse"], purchased["conversion_factor"]), ("Main - H", 12))
+		self.assertEqual((gift["rate"], gift["price_list_rate"], gift["is_free_item"]), (0, 0, 1))
+		self.assertNotIn("warehouse", gift)
+
+		self.assertTrue(self.invoice.flags.dont_auto_add_taxes)
+		self.assertEqual(self.invoice.taxes, [])
+		self.assertIsNone(self.invoice.taxes_and_charges)
+		self.frappe.db.commit.assert_not_called()
+
+	def test_total_mismatch_is_rejected(self):
+		with self.assertRaisesRegex(ValueError, "does not match"):
+			self.create(make_order(), grand_total=15.99)
+
+	def test_taxed_and_empty_orders_are_rejected_before_insert(self):
+		for order in (make_order(tax_amount=1), make_order(items=[])):
+			with self.subTest(order=order), self.assertRaises(ValueError):
+				self.create(order)
+			self.assertFalse(self.invoice.inserted)
+
+	def test_warehouses_from_two_companies_are_rejected(self):
+		self.frappe.db.get_value.side_effect = ["Company A", "Company B"]
+		with self.assertRaisesRegex(ValueError, "different companies"):
+			order_invoice._resolve_company([{"shipping_warehouse": "A"}, {"shipping_warehouse": "B"}])
+
+
+class TestStatusChangeInvoice(TestCase):
+	def setUp(self):
+		self.client = MagicMock()
+		self.update = self.client.table.return_value.update
+		self.execute = self.update.return_value.eq.return_value.eq.return_value.execute
+		self.execute.return_value = SimpleNamespace(data=[{"id": ORDER_ID}])
+		self.frappe = MagicMock()
+		self.frappe.throw.side_effect = ValueError
+		self.frappe.db.get_value.return_value = "Staff"
+		self.create = MagicMock(return_value="SINV-0001")
+		self.find = MagicMock(return_value=None)
+		for name, mock in (
+			("frappe", self.frappe),
+			("_", lambda text: text),
+			("_require_staff", MagicMock()),
+			("filelock", lambda name: nullcontext()),
+			("init_supabase", MagicMock(return_value=self.client)),
+			("_get_order", MagicMock(return_value={"id": ORDER_ID, "status": "pending"})),
+			("_get_status_history", MagicMock(return_value=[])),
+			("create_draft_invoice", self.create),
+			("get_order_invoice", self.find),
+		):
+			patcher = patch.object(orders, name, mock)
+			patcher.start()
+			self.addCleanup(patcher.stop)
+
+	def test_accept_and_later_statuses_create_and_link_an_invoice(self):
+		for status in ("accepted", "processing", "out_for_delivery", "delivered", "completed"):
+			with self.subTest(status=status):
+				self.create.reset_mock()
+				self.frappe.db.commit.reset_mock()
+				result = orders.update_order_status(ORDER_ID, status)
+				self.create.assert_called_once_with(self.client, ORDER_ID)
+				self.update.assert_called_with(
+					{"status": status, "erp_order_number": "SINV-0001", "erp_sync_status": "synced"}
+				)
+				self.frappe.db.commit.assert_called_once()
+				self.assertEqual((result["sales_invoice"], result["invoice_created"]), ("SINV-0001", True))
+
+	def test_existing_invoice_is_reused(self):
+		self.find.return_value = "SINV-OLD"
+		result = orders.update_order_status(ORDER_ID, "processing")
+		self.create.assert_not_called()
+		self.frappe.db.commit.assert_not_called()
+		self.assertEqual((result["sales_invoice"], result["invoice_created"]), ("SINV-OLD", False))
+
+	def test_reject_and_cancel_do_not_create_an_invoice(self):
+		for status in ("rejected", "cancelled"):
+			orders.update_order_status(ORDER_ID, status)
+			self.update.assert_called_with({"status": status})
+		self.create.assert_not_called()
+
+	def test_invoice_error_leaves_supabase_untouched(self):
+		self.create.side_effect = ValueError("no stock account")
+		with self.assertRaises(ValueError):
+			orders.update_order_status(ORDER_ID, "accepted")
+		self.update.assert_not_called()
+
+	def test_failed_or_conflicting_supabase_update_does_not_commit(self):
+		for outcome in (ConnectionError(), [SimpleNamespace(data=[])]):
+			self.execute.side_effect = outcome
+			with self.subTest(outcome=outcome), self.assertRaises((ConnectionError, ValueError)):
+				orders.update_order_status(ORDER_ID, "accepted")
+		self.frappe.db.commit.assert_not_called()

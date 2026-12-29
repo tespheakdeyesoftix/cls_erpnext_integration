@@ -237,6 +237,13 @@ doc_events = {
     }
 }
 
+# Catalog API caches (wholesales / sale_forces): drop the category tree when Item Groups change.
+_CLEAR_CATEGORY_CACHE = "homeall_ecommerce_integration.api.wholesales.v1.cache.clear_category_cache"
+for _event in ("on_update", "on_trash", "after_rename"):
+    _handlers = doc_events["Item Group"].get(_event, [])
+    _handlers = [_handlers] if isinstance(_handlers, str) else list(_handlers)
+    doc_events["Item Group"][_event] = [*_handlers, _CLEAR_CATEGORY_CACHE]
+
 # Public images only. No image-field names are required.
 r2_upload_doctypes = {
     "Item": {"folder": "items"},
@@ -246,7 +253,9 @@ r2_upload_doctypes = {
     "Brand": {"folder": "other"},
     "App Shipping Provider": {"folder": "other"},
     "App Shipping Service": {"folder": "other"},
-    "App User":{"folder":"profiles"}
+    "App User":{"folder":"profiles"},
+    # DSKU Mobile Home Setting: banner images are attached to the desk Page.
+    "Page": {"folder": "banners"},
 }
 
 extend_doctype_class = {

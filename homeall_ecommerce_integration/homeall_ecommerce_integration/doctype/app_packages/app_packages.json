@@ -2,20 +2,20 @@
  "actions": [],
  "allow_bulk_edit": 1,
  "allow_rename": 1,
+ "autoname": "UUID",
  "creation": "2026-12-25 15:32:52.998983",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
   "package_information_section",
+  "package_name",
   "business_profile",
   "date",
-  "package_name",
+  "bundle_code",
   "column_break_zphx",
   "applicable_for",
-  "item_information_section",
-  "table_lqkl",
-  "column_break_ahpj",
-  "price_list"
+  "section_break_uwoh",
+  "description"
  ],
  "fields": [
   {
@@ -42,18 +42,6 @@
    "label": "Date"
   },
   {
-   "fieldname": "price_list",
-   "fieldtype": "Table",
-   "label": "Price List",
-   "options": "App Package Price List"
-  },
-  {
-   "fieldname": "table_lqkl",
-   "fieldtype": "Table",
-   "label": "Item",
-   "options": "App Package Items"
-  },
-  {
    "fieldname": "package_information_section",
    "fieldtype": "Section Break",
    "label": "Package Information"
@@ -65,22 +53,30 @@
    "options": "App Promotion Applicable For"
   },
   {
-   "fieldname": "item_information_section",
-   "fieldtype": "Section Break",
-   "label": "Item Information"
+   "fieldname": "section_break_uwoh",
+   "fieldtype": "Section Break"
   },
   {
-   "fieldname": "column_break_ahpj",
-   "fieldtype": "Column Break"
+   "fieldname": "description",
+   "fieldtype": "Markdown Editor",
+   "label": "Description"
+  },
+  {
+   "fieldname": "bundle_code",
+   "fieldtype": "Link",
+   "label": "Bundle Code",
+   "options": "Product Bundle",
+   "reqd": 1
   }
  ],
  "grid_page_length": 50,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-26 09:31:00.899052",
+ "modified": "2026-12-28 16:59:19.825796",
  "modified_by": "Administrator",
  "module": "Homeall Ecommerce Integration",
  "name": "App Packages",
+ "naming_rule": "UUID",
  "owner": "Administrator",
  "permissions": [
   {

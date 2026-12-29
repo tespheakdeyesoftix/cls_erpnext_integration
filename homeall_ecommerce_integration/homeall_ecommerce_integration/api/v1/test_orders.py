@@ -59,6 +59,7 @@ class TestOrderDetails(TestCase):
 			patch.object(orders, "_", side_effect=lambda text: text),
 			patch.object(orders, "init_supabase", return_value=client),
 			patch.object(orders, "_get_status_history", return_value=[]),
+			patch.object(orders, "get_order_invoice", return_value=None),
 		):
 			detail = orders.get_order(order_id)
 			listed = orders.get_orders()["orders"][0]

@@ -33,7 +33,13 @@ defineProps({
 			<span>ស្ថានភាពទូទាត់</span>
 			<strong>{{ statusLabel(order.payment_status) }}</strong>
 		</div>
-		<div v-if="order.erp_order_number" class="detail-field">
+		<div v-if="order.sales_invoice" class="detail-field">
+			<span>វិក្កយបត្រលក់</span>
+			<strong>
+				<a :href="`/desk/sales-invoice/${encodeURIComponent(order.sales_invoice)}`" target="_blank" rel="noopener">{{ order.sales_invoice }}</a>
+			</strong>
+		</div>
+		<div v-if="order.erp_order_number && order.erp_order_number !== order.sales_invoice" class="detail-field">
 			<span>លេខបញ្ជាទិញ ERP</span>
 			<strong>{{ order.erp_order_number }}</strong>
 		</div>
