@@ -1,4 +1,5 @@
 import frappe
+import httpx
 import json
 from frappe.utils import get_datetime
 import uuid
@@ -10,6 +11,40 @@ from homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1 import s
 from postgrest.exceptions import APIError
 
 init_supabase = sync.init_supabase
+
+# The first sync of all item groups takes longer than the queue's 25 minute timeout.
+ITEM_GROUPS_TIMEOUT = 4 * 60 * 60
+
+# Products are synced in small jobs; each job queues the next one.
+PRODUCTS_PER_JOB = 100
+MAX_FAILED_PRODUCT_JOBS = 3  # in a row
+PRODUCT_FILTERS = {
+    "disabled": 0,
+    "custom_business_profile": ["is", "set"],
+}
+
+
+def sync_translations(parenttype, parents):
+    """Sync unsynced translations of these parents in the current job.
+
+    One queued job per parent overflows the queue. Call after commit:
+    sync_to_supabase commits, and rolls back on failure. Failed rows stay unsynced.
+    """
+    if not parents:
+        return
+
+    pending = set(frappe.get_all(
+        "App Translations",
+        filters={"parenttype": parenttype, "parent": ["in", list(parents)], "is_synced": 0},
+        pluck="parent",
+    ))
+    for parent in pending:
+        try:
+            translation.sync_to_supabase(parenttype=parenttype, parent=parent)
+        except APIError:
+            continue  # already logged; do not block the other parents
+        except httpx.HTTPError:
+            return  # already logged; Supabase is unreachable
 
 @frappe.whitelist(methods=["POST"])
 def sync_data():
@@ -290,42 +325,111 @@ def sync_item_groups():
                 title="Item Group Sync Error",
                 message=frappe.get_traceback()
             )
+
+    # Keep the logs above: a failed translation sync rolls back.
+    frappe.db.commit()
+    sync_translations("Item Group", synced)
         
 def sync_item_groups_queues(): 
     frappe.enqueue(
         "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.sync_item_groups", # python function or a module path as string
         queue="sync", # custom queue, needs "workers.sync" in common_site_config.json
         job_name="sync_item_groups", # specify a job name
+        timeout=ITEM_GROUPS_TIMEOUT,
         # enqueue_after_commit=True,
     )       
 
 # sync products
 @frappe.whitelist(methods=["POST"])
-def sync_products(name: str = None, batch_size: int = 100):   
-    currency = frappe.defaults.get_global_default("currency")   
-    sql = """
-        SELECT *
-        FROM `tabItem`
-        WHERE 1 = 1
-        and disabled = 0
-        AND custom_business_profile IS NOT NULL
-        AND TRIM(custom_business_profile) != ''
+def sync_products(name: str = None, batch_size: int = 100):
+    """Sync one product now, or queue the sync of all unsynced products.
+
+    ``batch_size`` is unused; it is kept for existing callers.
     """
     if name:
-        sql += " AND name = %(item_code)s "
-        items = frappe.db.sql(sql, {"item_code": name}, as_dict=True)
-    else:   
-        sql += " AND IFNULL(custom_is_synced, 0) = 0 "
-        items = frappe.db.sql(sql, as_dict=True)  
- 
-    
+        return _sync_items([name])
+
+    sync_products_queues()
+    return {"success": True, "message": "Product sync queued."}
+
+
+def sync_products_queues():
+    _queue_product_batch()
+
+
+def _queue_product_batch(after="", failures=0):
+    frappe.enqueue(
+        "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.sync_product_batch", # python function or a module path as string
+        queue="sync", # custom queue, needs "workers.sync" in common_site_config.json
+        job_name="sync_product", # specify a job name
+        after=after,
+        failures=failures,
+    )
+
+
+def sync_product_batch(after="", failures=0):
+    """Sync the next unsynced products after the item name ``after``, then queue the next job.
+
+    Only one product job waits in the queue at a time, so the queue cannot overflow.
+    A failed batch is skipped and stays unsynced for the next sync. ``failures`` counts
+    the failed jobs in a row.
+    """
+    filters = {**PRODUCT_FILTERS, "custom_is_synced": 0}
+    if after:
+        filters["name"] = [">", after]
+
+    names = frappe.get_all(
+        "Item",
+        filters=filters,
+        pluck="name",
+        order_by="name asc",
+        limit=PRODUCTS_PER_JOB,
+    )
+    if not names:
+        return
+
+    try:
+        _sync_items(names)
+        failures = 0
+    except Exception:
+        # Do not raise: Frappe retries a job after a lock error, and every retry would
+        # queue the next job again.
+        failures += 1
+        frappe.db.rollback()
+        frappe.log_error(
+            title="Product Sync Batch Failed",
+            message=(
+                f"Items {names[0]} to {names[-1]} ({len(names)}) were skipped. "
+                f"The next sync tries them again.\n\n{frappe.get_traceback()}"
+            ),
+        )
+        frappe.db.commit()
+
+    if failures >= MAX_FAILED_PRODUCT_JOBS:
+        frappe.log_error(
+            title="Product Sync Stopped",
+            message=f"{failures} jobs failed in a row. Last item: {names[-1]}",
+        )
+        return
+
+    _queue_product_batch(after=names[-1], failures=failures)
+
+
+def _sync_items(names):
+    """Sync these items, their Item Groups and their translations to Supabase."""
+    currency = frappe.defaults.get_global_default("currency")
+    items = frappe.get_all(
+        "Item",
+        filters={**PRODUCT_FILTERS, "name": ["in", names]},
+        fields=["name", "item_group", "stock_uom", "custom_supabase_id"],
+    )
     if not items:
         return {
             "success": True,
             "synced_count": 0,
             "message": "No products to synchronize.",
         }
-        
+
     sup = init_supabase()   
     
     # Collect Item Groups referenced by products.
@@ -334,35 +438,46 @@ def sync_products(name: str = None, batch_size: int = 100):
         for row in items
         if row.item_group
     })
-    item_group_map = {}
-    
+    # Groups already in Supabase; upsert_item_group() returns these without a request.
+    item_group_map = {
+        row.name: row.custom_supabase_id
+        for row in frappe.get_all(
+            "Item Group",
+            filters={"custom_is_synced": 1},
+            fields=["name", "custom_supabase_id"],
+        )
+        if is_valid_uuid(row.custom_supabase_id)
+    }
+    already_synced = set(item_group_map)
+
     # --------------------------------------------------
     # 1. Synchronize Item Groups first
     # --------------------------------------------------
-    if item_group_names:
-        item_groups = frappe.get_all("Item Group", 
-                                    filters={
-                                        "name": ["in", item_group_names],
-                                    }, 
-                                    fields=["*"])
+    unsynced_groups = [group for group in item_group_names if group not in already_synced]
+    if unsynced_groups:
+        item_groups = frappe.get_all(
+            "Item Group",
+            filters={"name": ["in", unsynced_groups]},
+            fields=["*"],
+        )
         # Include parent groups recursively through upsert_item_group().
         for group in item_groups:
-            group_id = upsert_item_group(group, synced=item_group_map)
-            if not is_valid_uuid(group_id):
-                frappe.throw(
-                    f"Failed to synchronize Item Group: {group.name}"
-                )
-                                
-            item_group_map[group.name] = group_id
-   
+            upsert_item_group(group, synced=item_group_map)
+
+    # Only groups of these items and groups uploaded now: the Item form syncs one item
+    # in the web request, which must not upload every pending translation.
+    sync_translations(
+        "Item Group",
+        set(item_group_names) | (item_group_map.keys() - already_synced),
+    )
+
     # --------------------------------------------------
-    # 2. Prepare product payloads
+    # 2. Prepare and upload products
     # --------------------------------------------------
-    product_data_list = []        
-    item_supabase_ids = []
-    sup = init_supabase()   
-    
-    for item in items:  
+    batch_data = []
+    batch_items = []
+
+    for item in items:
         supabase_id = item.custom_supabase_id
         prices = frappe.db.sql(
             """
@@ -383,7 +498,7 @@ def sync_products(name: str = None, batch_size: int = 100):
          # Reuse an existing valid UUID or generate a new one.
         if not is_valid_uuid(supabase_id):
             supabase_id = str(uuid.uuid4())
-            
+        
         # Persist the ID before the remote request.
         # Get the maximum price, defaulting to 0 when NULL.
         standard_rate = (
@@ -391,7 +506,7 @@ def sync_products(name: str = None, batch_size: int = 100):
             if prices
             else 0
         )
-        
+    
         frappe.db.set_value(
             "Item",
             item.name,
@@ -401,12 +516,12 @@ def sync_products(name: str = None, batch_size: int = 100):
            },
             update_modified=False,
         )
-        
+    
         # Resolve the Item Group's Supabase UUID.
         item_group_id = item_group_map.get(item.item_group)
-        
+    
         item_doc = frappe.get_doc("Item", item.name)
-        
+    
         # Provide the mapped ID expected by item_to_product().
         item_doc.item_group_id = item_group_id        
         product_data = item_to_product(
@@ -414,10 +529,10 @@ def sync_products(name: str = None, batch_size: int = 100):
             supabase_id,
             currency,
         )
-        
+    
         if not product_data:
             continue
-        
+    
         # Never send a group ID that has not been resolved.
         if product_data.get("item_group_id") and not item_group_id:
             frappe.throw(
@@ -425,124 +540,105 @@ def sync_products(name: str = None, batch_size: int = 100):
                 f"for Item {item.name}, "
                 f"Item Group {item.item_group}"
             )
-        
-        product_data_list.append(product_data)
-        item_supabase_ids.append({
+    
+        batch_data.append(product_data)
+        batch_items.append({
             "name": item.name,
             "supabase_id": supabase_id
         })
-        
+
     # Persist UUID assignments before remote product upserts.
     frappe.db.commit()
-        
-    if not product_data_list:
+
+    if not batch_data:
         return {
             "success": True,
             "synced_count": 0,
             "message": "No valid product data to synchronize.",
         }
 
-    # --------------------------------------------------
-    # 3. Upload products in batches
-    # --------------------------------------------------
-    
-    total_synced = 0
-    
-    for start in range(0, len(product_data_list), batch_size):
-        batch_data = product_data_list[start:start + batch_size]
-
-        batch_items = item_supabase_ids[
-            start:start + batch_size
-        ] 
+    try:
+        response = (
+            sup
+            .table("products")
+            .upsert(
+                batch_data, 
+                on_conflict="id"
+            ).execute()
+        )   
         
-        try:
-            response = (
-                sup
-                .table("products")
-                .upsert(
-                    batch_data, 
-                    on_conflict="id"
-                ).execute()
-            )   
-            
-            # Update Frappe only after successful upsert.
-            for item_data in batch_items:
-                frappe.db.set_value(
-                    "Item",
-                    item_data["name"],
-                    {
-                        "custom_is_synced": 1,
-                        "custom_supabase_id": item_data["supabase_id"],
-                    },
-                    update_modified=False,
-                )
-                
-                
-                # update translation parent_id and is_synced
-                translation.sync_to_supabase_queues(parenttype="Item", parent=item_data["name"])
-                
-            frappe.db.commit()
-            total_synced += len(batch_items)
-            
-        except APIError as e:
-            frappe.db.rollback()
-
-            error_details = {
-                "message": str(e),
-                "code": getattr(e, "code", None),
-                "details": getattr(e, "details", None),
-                "hint": getattr(e, "hint", None),
-                "batch_start": start,
-                "product_count": len(batch_items),
-                "data": batch_data,
-            }
-
-            frappe.log_error(
-                title="Supabase Product API Error",
-                message=json.dumps(
-                    error_details,
-                    indent=2,
-                    default=str,
-                ),
-            )
-            print(error_details)
-
-            raise
-                    
-        except Exception:
-            frappe.db.rollback()
-
-            frappe.log_error(
-                title="Supabase Product Sync Error",
-                message=(
-                    f"Batch starting at index {start}\n"
-                    f"Product count: {len(batch_items)}\n\n"
-                    f"{frappe.get_traceback()}"
-                ),
+        # Update Frappe only after successful upsert.
+        for item_data in batch_items:
+            frappe.db.set_value(
+                "Item",
+                item_data["name"],
+                {
+                    "custom_is_synced": 1,
+                    "custom_supabase_id": item_data["supabase_id"],
+                },
+                update_modified=False,
             )
 
-            raise
+        frappe.db.commit()
         
+    except APIError as e:
+        frappe.db.rollback()
+
+        error_details = {
+            "message": str(e),
+            "code": getattr(e, "code", None),
+            "details": getattr(e, "details", None),
+            "hint": getattr(e, "hint", None),
+            "first_item": batch_items[0]["name"],
+            "product_count": len(batch_items),
+            "data": batch_data,
+        }
+
+        frappe.log_error(
+            title="Supabase Product API Error",
+            message=json.dumps(
+                error_details,
+                indent=2,
+                default=str,
+            ),
+        )
+        # Keep the log: the caller rolls back when this fails.
+        frappe.db.commit()
+        print(error_details)
+
+        raise
+
+    except Exception:
+        frappe.db.rollback()
+
+        frappe.log_error(
+            title="Supabase Product Sync Error",
+            message=(
+                f"First item: {batch_items[0]['name']}\n"
+                f"Product count: {len(batch_items)}\n\n"
+                f"{frappe.get_traceback()}"
+            ),
+        )
+        # Keep the log: the caller rolls back when this fails.
+        frappe.db.commit()
+
+        raise
+
+    sync_translations("Item", [row["name"] for row in batch_items])
+
     return {
         "success": True,
-        "synced_count": total_synced,
-        "total_products": len(product_data_list),
+        "synced_count": len(batch_items),
+        "total_products": len(batch_data),
     }
-
-def sync_products_queues(): 
-    frappe.enqueue(
-        "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.sync_products", # python function or a module path as string
-        queue="sync", # custom queue, needs "workers.sync" in common_site_config.json
-        job_name="sync_product", # specify a job name
-        # enqueue_after_commit=True,
-    )
 
 # method to upsert item group
 def upsert_item_group(group, visited=None, synced=None):
     """Upsert an Item Group and its parents to Supabase and return its Supabase ID.
 
-    Commits after each group. ``synced`` maps group names to the Supabase IDs already
-    handled by this job, so shared parents are uploaded only once.
+    Commits after each group. ``synced`` maps group names to the Supabase IDs that need
+    no upload, so shared parents are uploaded only once. Translations are not synced
+    here; callers use sync_translations().
     """
     if visited is None:
         visited = set()
@@ -596,7 +692,8 @@ def upsert_item_group(group, visited=None, synced=None):
         )
         
         sup = init_supabase()        
-        # Upsert even if Frappe says the group is already synced.
+        # Upsert even if Frappe says the group is already synced; callers skip
+        # groups by passing them in ``synced``.
         (
             sup.table("item_groups")
             .upsert(
@@ -618,9 +715,6 @@ def upsert_item_group(group, visited=None, synced=None):
             update_modified=False,
         )
 
-        # Queue translations after the Supabase ID is saved; the job reads it.
-        translation.sync_to_supabase_queues(parenttype="Item Group", parent=group_name)
-
         # Release the row lock before the next Supabase request. Every sync updates the
         # root group, so holding it makes other jobs fail with lock wait timeout (1205).
         frappe.db.commit()
@@ -639,6 +733,8 @@ def upsert_item_group(group, visited=None, synced=None):
                 f"{frappe.get_traceback()}"
             ),
         )
+        # Keep the log: the caller rolls back when this fails.
+        frappe.db.commit()
         raise
 
     finally:
@@ -658,7 +754,7 @@ def sync_per_product(item_code: str, disabled: int = 0):
         )
 
     if not disabled:
-        return sync_products(name=item_code, batch_size=1)    
+        return sync_products(name=item_code)    
     
     
     try:
