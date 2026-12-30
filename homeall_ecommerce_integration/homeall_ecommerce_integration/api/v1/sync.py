@@ -597,10 +597,6 @@ def upsert_item_group(group,visited=None):
         )
         
         
-        # update translation parent_id and is_synced
-
-        translation.sync_to_supabase_queues(parenttype="Item Group", parent=group_name)
-        
         # Update Frappe only after a successful request.
         frappe.db.set_value(
             "Item Group",
@@ -611,6 +607,9 @@ def upsert_item_group(group,visited=None):
             },
             update_modified=False,
         )
+
+        # Queue translations after the Supabase ID is saved; the job reads it.
+        translation.sync_to_supabase_queues(parenttype="Item Group", parent=group_name)
 
         group.custom_is_synced = 1
         group.custom_supabase_id = supabase_id

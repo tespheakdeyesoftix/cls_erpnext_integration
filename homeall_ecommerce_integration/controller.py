@@ -32,7 +32,30 @@ def  update_sync_status(doc: Document, method: str, *args, **kwargs):
         
     elif doc.doctype == "Item Price":
         item_price_update(doc, method)
-        
+
+    elif doc.doctype in ["Item Group", "Brand"]:
+        update_translation_status(doc)
+
+
+def update_translation_status(doc: Document):
+    """Link translation rows to their parent's Supabase ID and mark them for sync."""
+    if not doc.get("custom_supabase_id"):
+        return
+
+    for x in (doc.get("custom_translation") or []):
+        if x.get("parent_id") != doc.custom_supabase_id:
+            x.db_set(
+                "parent_id",
+                doc.custom_supabase_id,
+                update_modified=False
+            )
+
+        x.db_set(
+            "is_synced",
+            0,
+            update_modified=False
+        )
+
 @frappe.whitelist()
 def item_price_update(doc: Document, method: str):
     if doc.doctype == "Item Price": 
@@ -60,21 +83,7 @@ def item_update(doc: Document, method: str = None):
         if x.get("title")
     )
 
-    # Update translation parent_id,is_synced
-    if doc.custom_supabase_id:
-        for x in (doc.custom_translation or []):
-            if x.get("parent_id") != doc.custom_supabase_id:
-                x.db_set(
-                    "parent_id",
-                    doc.custom_supabase_id,
-                    update_modified=False
-                )
-                
-            x.db_set(
-                "is_synced",
-                0,
-                update_modified=False
-            )
+    update_translation_status(doc)
 
     # Build search text
     search_text = " ".join(
