@@ -11,7 +11,7 @@
   "package_name",
   "business_profile",
   "date",
-  "bundle_code",
+  "item_code",
   "column_break_zphx",
   "applicable_for",
   "section_break_uwoh",
@@ -62,17 +62,17 @@
    "label": "Description"
   },
   {
-   "fieldname": "bundle_code",
+   "fieldname": "item_code",
    "fieldtype": "Link",
-   "label": "Bundle Code",
-   "options": "Product Bundle",
+   "label": "Item Code",
+   "options": "Item",
    "reqd": 1
   }
  ],
  "grid_page_length": 50,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-28 16:59:19.825796",
+ "modified": "2026-12-29 17:18:16.612296",
  "modified_by": "Administrator",
  "module": "Homeall Ecommerce Integration",
  "name": "App Packages",

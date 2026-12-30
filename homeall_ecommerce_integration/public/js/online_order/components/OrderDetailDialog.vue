@@ -100,7 +100,7 @@ function close() {
 										type="button"
 										@click="submitQuickStatus('accepted')"
 									>
-										ទទួលការកុម្ម៉ង
+										ទទួលការកុម្ម៉ង និងចេញវិក្កយបត្រ
 									</Button>
 									<Button
 										class="quick-reject"

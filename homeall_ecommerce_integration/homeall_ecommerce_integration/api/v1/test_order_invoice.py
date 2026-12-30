@@ -13,7 +13,11 @@ class FakeInvoice:
 
 	def __init__(self, grand_total):
 		self.name = "SINV-0001"
-		self.grand_total = grand_total
+		self.currency = "USD"
+		self.posting_date = "2026-12-29"
+		self.meta = MagicMock()
+		self.expected_total = grand_total
+		self.grand_total = 0
 		self.flags = SimpleNamespace()
 		self.values = {}
 		self.items = []
@@ -33,7 +37,11 @@ class FakeInvoice:
 		self.taxes = ["default tax"]
 		self.taxes_and_charges = "Default Template"
 
+	def calculate_taxes_and_totals(self):
+		self.grand_total = self.expected_total
+
 	def insert(self):
+		self.total_at_insert = self.grand_total
 		self.inserted = True
 
 
@@ -66,14 +74,31 @@ class InvoiceTestCase(TestCase):
 
 
 class TestResolveCustomer(InvoiceTestCase):
+	def customers(self, *names):
+		self.frappe.db.exists.side_effect = lambda doctype, name: name if name in names else None
+
 	def test_order_customer_wins(self):
+		self.customers("CUST-1")
 		self.assertEqual(order_invoice.resolve_customer(make_order()), "CUST-1")
 		self.frappe.db.get_value.assert_not_called()
 
-	def test_app_user_customer_is_used_when_order_has_none(self):
+	def test_app_user_customer_is_used_when_order_customer_is_empty_or_missing(self):
+		self.customers("CUST-2")
 		self.frappe.db.get_value.return_value = "CUST-2"
-		self.assertEqual(order_invoice.resolve_customer(make_order(erp_customer=None)), "CUST-2")
-		self.frappe.db.get_value.assert_called_once_with("App User", "user", "party")
+		for saved in (None, "DELETED"):
+			with self.subTest(saved=saved):
+				self.assertEqual(order_invoice.resolve_customer(make_order(erp_customer=saved)), "CUST-2")
+				self.frappe.db.get_value.assert_called_with("App User", "user", "party")
+
+	def test_stale_order_and_app_user_customers_use_general_customer(self):
+		self.customers("App General Customer")
+		self.frappe.db.get_value.return_value = "DELETED"
+		order = make_order(erp_customer="DELETED")
+		self.assertEqual(order_invoice.resolve_customer(order), "App General Customer")
+		self.assertIn(
+			"Order customer not found in ERPNext: DELETED",
+			order_invoice._build_remarks(order, "App General Customer"),
+		)
 
 	def test_general_customer_by_id_then_by_name(self):
 		self.frappe.db.get_value.return_value = None
@@ -92,14 +117,17 @@ class TestResolveCustomer(InvoiceTestCase):
 
 
 class TestCreateDraftInvoice(InvoiceTestCase):
-	def create(self, order, grand_total=16):
+	def create(self, order, grand_total=16, khr_rate=4000):
 		client = MagicMock()
 		query = client.table.return_value.select.return_value.eq.return_value.limit.return_value
 		query.execute.return_value.data = [order]
 		self.invoice = FakeInvoice(grand_total)
 		self.frappe.new_doc.return_value = self.invoice
 		self.frappe.db.get_value.return_value = "Homeall"
-		with patch("erpnext.stock.get_item_details.get_conversion_factor", return_value={"conversion_factor": 12}):
+		with (
+			patch("erpnext.stock.get_item_details.get_conversion_factor", return_value={"conversion_factor": 12}),
+			patch("erpnext.setup.utils.get_exchange_rate", return_value=khr_rate) as self.get_rate,
+		):
 			return order_invoice.create_draft_invoice(client, ORDER_ID)
 
 	def test_builds_draft_from_saved_prices_without_delivery_or_tax(self):
@@ -122,6 +150,17 @@ class TestCreateDraftInvoice(InvoiceTestCase):
 		self.assertEqual(self.invoice.taxes, [])
 		self.assertIsNone(self.invoice.taxes_and_charges)
 		self.frappe.db.commit.assert_not_called()
+
+	def test_khr_rate_and_total_are_ready_before_insert(self):
+		self.create(make_order())
+		self.get_rate.assert_called_once_with("USD", "KHR", "2026-12-29", "for_selling")
+		self.assertEqual(self.invoice.custom_exchange_rate_khr, 4000)
+		self.assertEqual(self.invoice.total_at_insert, 16)
+
+	def test_missing_khr_rate_is_reported_before_insert(self):
+		with self.assertRaisesRegex(ValueError, "Currency Exchange"):
+			self.create(make_order(), khr_rate=0)
+		self.assertFalse(self.invoice.inserted)
 
 	def test_total_mismatch_is_rejected(self):
 		with self.assertRaisesRegex(ValueError, "does not match"):

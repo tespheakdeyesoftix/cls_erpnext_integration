@@ -10,7 +10,7 @@ from frappe import _
 from frappe.utils import cstr, flt
 
 ORDER_LINK_FIELD = "custom_online_order_id"
-GENERAL_CUSTOMER = "App General Customer"
+GENERAL_CUSTOMER = "App User"
 INVOICE_STATUSES = frozenset({"accepted", "processing", "out_for_delivery", "delivered", "completed"})
 INVOICE_ORDER_FIELDS = (
 	"id,user_id,erp_customer,currency,cart_discount_amount,tax_amount,shipping_amount,total_amount,"
@@ -36,18 +36,23 @@ def get_order_invoice(order_id: str, for_update: bool = False) -> str | None:
 
 
 def resolve_customer(order: dict[str, Any]) -> str:
+	# The saved ID can be stale: the Customer may since have been renamed, merged or deleted.
+	
 	customer = order.get("erp_customer")
-	if not customer and order.get("user_id"):
-		customer = frappe.db.get_value("App User", order["user_id"], "party")
-	if customer:
+	if customer and frappe.db.exists("Customer", customer):
 		return customer
-
+	
+	if order.get("user_id"):
+		customer = frappe.db.get_value("App User", order["user_id"], "party")
+		if customer and frappe.db.exists("Customer", customer):
+			return customer
 	customer = frappe.db.exists("Customer", GENERAL_CUSTOMER) or frappe.db.get_value(
 		"Customer", {"customer_name": GENERAL_CUSTOMER}, "name"
 	)
+	
 	if not customer:
 		frappe.throw(
-			_("This App User has no ERP Customer, and the Customer {0} does not exist. Create it first.").format(
+			_("This order has no valid ERP Customer, and the Customer {0} does not exist. Create it first.").format(
 				GENERAL_CUSTOMER
 			)
 		)
@@ -90,7 +95,6 @@ def _build_item(item: dict[str, Any]) -> dict[str, Any]:
 			"conversion_factor"
 		],
 		"price_list_rate": float(price_list_rate),
-		# Without the discount, ERPNext resets a fully discounted rate to the list rate.
 		"discount_amount": float(max(price_list_rate - rate, Decimal(0))),
 		"rate": float(rate),
 		"is_free_item": int(is_free),
@@ -100,7 +104,23 @@ def _build_item(item: dict[str, Any]) -> dict[str, Any]:
 	return row
 
 
-def _build_remarks(order: dict[str, Any]) -> str:
+def _set_khr_exchange_rate(invoice: Any) -> None:
+	"""Fill the rate the Sales Invoice form fetches in the browser, from the same source."""
+	from erpnext.setup.utils import get_exchange_rate
+
+	if not invoice.meta.has_field("custom_exchange_rate_khr"):
+		return
+	rate = flt(get_exchange_rate(invoice.currency, "KHR", invoice.posting_date, "for_selling"))
+	if not rate:
+		frappe.throw(
+			_("No selling rate from {0} to KHR for {1}. Add it in Currency Exchange first.").format(
+				invoice.currency, invoice.posting_date
+			)
+		)
+	invoice.custom_exchange_rate_khr = rate
+
+
+def _build_remarks(order: dict[str, Any], customer: str) -> str:
 	address = order.get("delivery_address_snapshot") or {}
 	lines = [f"Online Order: {order['id']}"]
 	for label, value in (
@@ -111,6 +131,8 @@ def _build_remarks(order: dict[str, Any]) -> str:
 	):
 		if value:
 			lines.append(f"{label}: {cstr(value)}")
+	if order.get("erp_customer") and order["erp_customer"] != customer:
+		lines.append(f"Order customer not found in ERPNext: {order['erp_customer']}")
 	if _decimal(order.get("shipping_amount")):
 		lines.append(f"Delivery fee not invoiced: {order['shipping_amount']} {order['currency']}")
 	return "\n".join(lines)
@@ -130,10 +152,11 @@ def create_draft_invoice(client: Any, order_id: str) -> str:
 	if _decimal(order.get("tax_amount")):
 		frappe.throw(_("Orders with tax cannot be invoiced automatically. Create the Sales Invoice manually."))
 
+	customer = resolve_customer(order)
 	invoice = frappe.new_doc("Sales Invoice")
 	invoice.update(
 		{
-			"customer": resolve_customer(order),
+			"customer": customer,
 			"company": _resolve_company(items),
 			"currency": order["currency"],
 			"update_stock": 1,
@@ -141,7 +164,7 @@ def create_draft_invoice(client: Any, order_id: str) -> str:
 			"disable_rounded_total": 1,
 			"apply_discount_on": "Grand Total",
 			"discount_amount": float(_decimal(order.get("cart_discount_amount"))),
-			"remarks": _build_remarks(order),
+			"remarks": _build_remarks(order, customer),
 			ORDER_LINK_FIELD: order_id,
 		}
 	)
@@ -153,6 +176,9 @@ def create_draft_invoice(client: Any, order_id: str) -> str:
 	invoice.set_missing_values()
 	invoice.taxes_and_charges = None
 	invoice.set("taxes", [])
+	_set_khr_exchange_rate(invoice)
+	# A Before Validate script derives the KHR amount from the total, so it must exist before insert.
+	invoice.calculate_taxes_and_totals()
 	invoice.insert()
 
 	expected = _decimal(order["total_amount"]) - _decimal(order.get("shipping_amount"))
