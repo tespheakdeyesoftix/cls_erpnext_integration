@@ -13,14 +13,14 @@ from postgrest.exceptions import APIError
 init_supabase = sync.init_supabase
 
 # The first sync of all item groups takes longer than the queue's 25 minute timeout.
-ITEM_GROUPS_TIMEOUT = 4 * 60 * 60
+ITEM_GROUPS_TIMEOUT = 60 * 60
 
 # Products are synced in small jobs; each job queues the next one.
 PRODUCTS_PER_JOB = 100
 MAX_FAILED_PRODUCT_JOBS = 3  # in a row
 PRODUCT_FILTERS = {
     "disabled": 0,
-    "custom_business_profile": ["is", "set"],
+    "custom_business_profile": [">", "00000000-0000-0000-0000-000000000000"],
 }
 
 
