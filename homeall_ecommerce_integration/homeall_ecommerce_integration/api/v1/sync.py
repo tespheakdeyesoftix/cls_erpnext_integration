@@ -281,10 +281,10 @@ def sync_item_groups():
         fields=["name"]
     )
 
+    synced = {}
     for row in item_groups:
         try:
-            group = frappe.get_doc("Item Group", row.name)
-            upsert_item_group(group)
+            upsert_item_group(row.name, synced=synced)
         except Exception:
             frappe.log_error(
                 title="Item Group Sync Error",
@@ -347,7 +347,7 @@ def sync_products(name: str = None, batch_size: int = 100):
                                     fields=["*"])
         # Include parent groups recursively through upsert_item_group().
         for group in item_groups:
-            group_id = upsert_item_group(group)
+            group_id = upsert_item_group(group, synced=item_group_map)
             if not is_valid_uuid(group_id):
                 frappe.throw(
                     f"Failed to synchronize Item Group: {group.name}"
@@ -538,16 +538,25 @@ def sync_products_queues():
     )
 
 # method to upsert item group
-def upsert_item_group(group,visited=None):
+def upsert_item_group(group, visited=None, synced=None):
+    """Upsert an Item Group and its parents to Supabase and return its Supabase ID.
+
+    Commits after each group. ``synced`` maps group names to the Supabase IDs already
+    handled by this job, so shared parents are uploaded only once.
+    """
     if visited is None:
         visited = set()
-        
+    if synced is None:
+        synced = {}
+
+    group_name = group if isinstance(group, str) else group.name
+    if group_name in synced:
+        return synced[group_name]
+
     # Accept either a document or a document name.
     if isinstance(group, str):
         group = frappe.get_doc("Item Group", group)
 
-    group_name = group.name
-        
     # Prevent circular parent relationships.
     if group_name in visited:
         frappe.throw(
@@ -564,6 +573,7 @@ def upsert_item_group(group,visited=None):
             parent_supabase_id = upsert_item_group(
                 parent_name,
                 visited,
+                synced,
             )
             
             if not is_valid_uuid(parent_supabase_id):
@@ -611,6 +621,11 @@ def upsert_item_group(group,visited=None):
         # Queue translations after the Supabase ID is saved; the job reads it.
         translation.sync_to_supabase_queues(parenttype="Item Group", parent=group_name)
 
+        # Release the row lock before the next Supabase request. Every sync updates the
+        # root group, so holding it makes other jobs fail with lock wait timeout (1205).
+        frappe.db.commit()
+
+        synced[group_name] = supabase_id
         group.custom_is_synced = 1
         group.custom_supabase_id = supabase_id
 
