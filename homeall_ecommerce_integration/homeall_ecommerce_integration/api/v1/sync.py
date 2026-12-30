@@ -31,7 +31,7 @@ def sync_price_list(name: str = None, batch_size: int = 100):
 def sync_price_list_queues(): 
     frappe.enqueue(
         "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.sync_price_list", # python function or a module path as string
-        queue="short", # one of short, default, long
+        queue="sync", # custom queue, needs "workers.sync" in common_site_config.json
         job_name="sync_price_list", # specify a job name
         # enqueue_after_commit=True,
     )  
@@ -47,7 +47,7 @@ def sync_item_prices(name: str = None, batch_size: int = 100):
 def sync_item_prices_queues(): 
     frappe.enqueue(
         "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.sync_item_prices", # python function or a module path as string
-        queue="long", # one of short, default, long
+        queue="sync", # custom queue, needs "workers.sync" in common_site_config.json
         job_name="sync_item_prices", # specify a job name
         # enqueue_after_commit=True,
     )  
@@ -69,7 +69,7 @@ def sync_app_user_types(name: str = None, batch_size: int = 100):
 def sync_app_user_types_queues(): 
     frappe.enqueue(
         "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.sync_app_user_types", # python function or a module path as string
-        queue="short", # one of short, default, long
+        queue="sync", # custom queue, needs "workers.sync" in common_site_config.json
         job_name="sync_app_user_types", # specify a job name
         # enqueue_after_commit=True,
     )
@@ -131,7 +131,7 @@ def sync_business_types():
 def sync_business_types_queues(): 
     frappe.enqueue(
         "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.sync_business_types", # python function or a module path as string
-        queue="long", # one of short, default, long
+        queue="sync", # custom queue, needs "workers.sync" in common_site_config.json
         job_name="sync_business_types", # specify a job name
         # enqueue_after_commit=True,
     )   
@@ -193,7 +193,7 @@ def sync_business_profiles():
 def sync_business_profiles_queues(): 
     frappe.enqueue(
         "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.sync_business_profiles", # python function or a module path as string
-        queue="long", # one of short, default, long
+        queue="sync", # custom queue, needs "workers.sync" in common_site_config.json
         job_name="sync_business_profiles", # specify a job name
         # enqueue_after_commit=True,
     )   
@@ -268,7 +268,7 @@ def sync_brands():
 def sync_brands_queues(): 
     frappe.enqueue(
         "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.sync_brands", # python function or a module path as string
-        queue="long", # one of short, default, long
+        queue="sync", # custom queue, needs "workers.sync" in common_site_config.json
         job_name="sync_brands", # specify a job name
         # enqueue_after_commit=True,
     )   
@@ -294,7 +294,7 @@ def sync_item_groups():
 def sync_item_groups_queues(): 
     frappe.enqueue(
         "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.sync_item_groups", # python function or a module path as string
-        queue="long", # one of short, default, long
+        queue="sync", # custom queue, needs "workers.sync" in common_site_config.json
         job_name="sync_item_groups", # specify a job name
         # enqueue_after_commit=True,
     )       
@@ -532,7 +532,7 @@ def sync_products(name: str = None, batch_size: int = 100):
 def sync_products_queues(): 
     frappe.enqueue(
         "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.sync_products", # python function or a module path as string
-        queue="long", # one of short, default, long
+        queue="sync", # custom queue, needs "workers.sync" in common_site_config.json
         job_name="sync_product", # specify a job name
         # enqueue_after_commit=True,
     )
@@ -740,7 +740,7 @@ def sync_per_product(item_code: str, disabled: int = 0):
 def sync_per_product_queues(item_code: str, disabled: int = 0):
     frappe.enqueue(
         "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.sync_per_product", # python function or a module path as string
-        queue="long", # one of short, default, long
+        queue="sync", # custom queue, needs "workers.sync" in common_site_config.json
         job_name=f"sync_per_product_{item_code}", # specify a job name
         item_code=item_code,
         disabled=disabled,

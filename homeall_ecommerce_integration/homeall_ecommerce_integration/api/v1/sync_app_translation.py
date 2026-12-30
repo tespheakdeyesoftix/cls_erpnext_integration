@@ -150,7 +150,7 @@ def sync_to_supabase(parenttype: str = None, parent: str=None, batch_size: int =
 def sync_to_supabase_queues(parenttype: str = None, parent: str=None, batch_size: int = 100):  
     frappe.enqueue(
             "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync_app_translation.sync_to_supabase", # python function or a module path as string
-            queue="long", # one of short, default, long
+            queue="sync", # custom queue, needs "workers.sync" in common_site_config.json
             job_name="sync_app_translation", # specify a job name
             parenttype=parenttype,
             parent=parent,
