@@ -12,8 +12,6 @@ const FIELDS = [
 	"title",
 	"titles",
 	"showTitle",
-	"contentStyle",
-	"contentLayout",
 	"presentation",
 	"tileWidth",
 	"tileHeight",

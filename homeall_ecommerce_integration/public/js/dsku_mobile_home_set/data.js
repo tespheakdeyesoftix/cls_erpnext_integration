@@ -50,14 +50,6 @@ export const TITLE_LANGUAGES = [
 	{ code: "zh", label: "Chinese" },
 ];
 
-// Supabase `content_style` values.
-export const CONTENT_STYLES = [
-	{ value: "image_only", label: "Image only" },
-	{ value: "text_overlay", label: "Text overlay" },
-	{ value: "image_with_caption", label: "Image with caption" }
-];
-
-
 export const BANNER_KEY = "dsku.home.banners";
 
 

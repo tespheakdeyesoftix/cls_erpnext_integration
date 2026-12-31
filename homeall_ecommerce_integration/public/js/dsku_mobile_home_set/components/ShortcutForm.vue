@@ -14,8 +14,6 @@ const props = defineProps({
 const emit = defineEmits(["back"]);
 
 const SELECTS = [
-	{ key: "contentStyle", column: "content_style", label: "Content style" },
-	{ key: "contentLayout", column: "content_layout", label: "Content layout" },
 	{ key: "presentation", column: "presentation", label: "Presentation" },
 ];
 const NUMBERS = [
@@ -27,6 +25,9 @@ const NUMBERS = [
 
 const draft = computed(() => props.store.draft.value);
 const saved = computed(() => props.store.saved.value);
+// The server leaves out settings whose column is not in Supabase.
+const selects = computed(() => SELECTS.filter(({ key }) => key in saved.value));
+const numbers = computed(() => NUMBERS.filter(({ key }) => key in saved.value));
 const errors = computed(() => props.store.errors.value);
 const fontSize = computed(() => props.store.fontSize.value);
 const publishedCount = computed(() => draft.value.items.filter((i) => i.published).length);
@@ -92,7 +93,7 @@ function choices({ key, column }) {
 						</div>
 					</fieldset>
 
-					<label v-for="select in SELECTS" :key="select.key" class="dmh-field">
+					<label v-for="select in selects" :key="select.key" class="dmh-field">
 						<span class="dmh-field__label">{{ __(select.label) }}</span>
 						<select v-model="draft[select.key]" class="dmh-input">
 							<option v-for="(label, value) in choices(select)" :key="value" :value="value">{{ __(label) }}</option>
@@ -107,7 +108,7 @@ function choices({ key, column }) {
 						</span>
 					</label>
 
-					<label v-for="number in NUMBERS" :key="number.key" class="dmh-field">
+					<label v-for="number in numbers" :key="number.key" class="dmh-field">
 						<span class="dmh-field__label">{{ __(number.label) }}</span>
 						<input
 							v-model.number="draft[number.key]"

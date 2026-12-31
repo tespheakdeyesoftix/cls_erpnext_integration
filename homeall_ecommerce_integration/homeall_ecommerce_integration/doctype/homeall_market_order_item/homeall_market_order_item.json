@@ -1,0 +1,158 @@
+{
+ "actions": [],
+ "creation": "2026-12-30 14:39:54.827100",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "erp_item_code",
+  "product_name",
+  "line_type",
+  "shipping_warehouse",
+  "column_break_quantity",
+  "uom",
+  "quantity",
+  "amounts_section",
+  "base_unit_price",
+  "unit_price",
+  "product_discount_amount",
+  "cart_discount_amount",
+  "column_break_amounts",
+  "discount_amount",
+  "tax_amount",
+  "line_total"
+ ],
+ "fields": [
+  {
+   "columns": 2,
+   "fieldname": "erp_item_code",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "ERP Item Code",
+   "read_only": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "product_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Product Name",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "line_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Line Type",
+   "options": "purchased\nfree",
+   "read_only": 1
+  },
+  {
+   "fieldname": "shipping_warehouse",
+   "fieldtype": "Data",
+   "label": "Shipping Warehouse",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_quantity",
+   "fieldtype": "Column Break"
+  },
+  {
+   "columns": 1,
+   "fieldname": "uom",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "UOM",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "quantity",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Quantity",
+   "read_only": 1
+  },
+  {
+   "fieldname": "amounts_section",
+   "fieldtype": "Section Break",
+   "label": "Amounts"
+  },
+  {
+   "fieldname": "base_unit_price",
+   "fieldtype": "Currency",
+   "label": "Base Unit Price",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "unit_price",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Unit Price",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "product_discount_amount",
+   "fieldtype": "Currency",
+   "label": "Product Discount Amount",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cart_discount_amount",
+   "fieldtype": "Currency",
+   "label": "Cart Discount Amount",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_amounts",
+   "fieldtype": "Column Break"
+  },
+  {
+   "columns": 1,
+   "fieldname": "discount_amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Discount Amount",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tax_amount",
+   "fieldtype": "Currency",
+   "label": "Tax Amount",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "line_total",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Line Total",
+   "options": "currency",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "is_virtual": 1,
+ "istable": 1,
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-30 14:39:54.827100",
+ "modified_by": "Administrator",
+ "module": "Homeall Ecommerce Integration",
+ "name": "Homeall Market Order Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

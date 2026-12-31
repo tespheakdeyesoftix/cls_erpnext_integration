@@ -10,6 +10,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, cstr, getdate
 from frappe.utils.synchronization import filelock
+from postgrest.exceptions import APIError
 
 from homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.order_invoice import (
 	INVOICE_STATUSES,
@@ -42,6 +43,10 @@ ORDER_STATUSES = frozenset(
 		"cancelled",
 	}
 )
+# Supabase refuses these without a reason, and only takes the reason through CHANGE_STATUS_RPC.
+REASON_REQUIRED_STATUSES = frozenset({"rejected", "cancelled"})
+CHANGE_STATUS_RPC = "api_change_order_status"
+MAX_REQUIRED_REASON_LENGTH = 500  # the limit in CHANGE_STATUS_RPC
 PRODUCT_FIELDS = "id,erp_item_code,name,description,uom,price,currency,default_image_url"
 
 
@@ -313,10 +318,48 @@ def update_order_status(
 	clean_reason = cstr(reason).strip() or None
 	if clean_reason and len(clean_reason) > 2000:
 		frappe.throw(_("មូលហេតុមិនអាចលើសពី ២០០០ តួអក្សរបានទេ"))
+	if target_status in REASON_REQUIRED_STATUSES:
+		if not clean_reason:
+			frappe.throw(_("សូមបញ្ចូលមូលហេតុ សម្រាប់ការបដិសេធ ឬលុបចោលការបញ្ជាទិញ"))
+		if len(clean_reason) > MAX_REQUIRED_REASON_LENGTH:
+			frappe.throw(_("មូលហេតុមិនអាចលើសពី ៥០០ តួអក្សរបានទេ"))
 
 	# One change at a time per order, so a double click cannot create two invoices.
 	with filelock(f"online_order_{order_id}"):
 		return _change_order_status(order_id, target_status, clean_reason)
+
+
+def _change_status_with_reason(
+	client: Any, order_id: str, previous_status: str | None, target_status: str, reason: str
+) -> None:
+	"""Reject or cancel an order through Supabase, which saves the status and its reason together."""
+	try:
+		admin = str(UUID(cstr(frappe.conf.get("supabase_admin_user_id"))))
+	except ValueError:
+		frappe.throw(_("Configure supabase_admin_user_id as the active Supabase admin's UUID on the server."))
+
+	try:
+		client.rpc(
+			CHANGE_STATUS_RPC,
+			{
+				"p_user": admin,
+				"p_order": order_id,
+				"p_from_status": previous_status,
+				"p_to_status": target_status,
+				"p_reason": reason,
+			},
+		).execute()
+	except APIError as error:
+		messages = {
+			"ORDER_STATUS_STALE": _(
+				"ស្ថានភាពត្រូវបានផ្លាស់ប្តូររួចហើយ។ សូមផ្ទុកឡើងវិញ ហើយព្យាយាមម្តងទៀត។"
+			),
+			"ORDER_STATUS_TRANSITION_INVALID": _("មិនអាចបដិសេធ ឬលុបចោលការបញ្ជាទិញនៅស្ថានភាពនេះបានទេ"),
+			"FORBIDDEN": _("The user in supabase_admin_user_id is not allowed to change this order."),
+		}
+		if error.message not in messages:
+			raise
+		frappe.throw(messages[error.message])
 
 
 def _change_order_status(order_id: str, target_status: str, clean_reason: str | None) -> dict[str, Any]:
@@ -349,17 +392,20 @@ def _change_order_status(order_id: str, target_status: str, clean_reason: str | 
 			invoice_created = True
 		order_updates.update(erp_order_number=sales_invoice, erp_sync_status="synced")
 
-	# If this update fails, the request rolls back and the new draft disappears with it.
-	update_response = (
-		client
-		.table("orders")
-		.update(order_updates)
-		.eq("id", order_id)
-		.eq("status", previous_status)
-		.execute()
-	)
-	if not (update_response.data or []):
-		frappe.throw(_("ស្ថានភាពត្រូវបានផ្លាស់ប្តូររួចហើយ។ សូមផ្ទុកឡើងវិញ ហើយព្យាយាមម្តងទៀត។"))
+	if target_status in REASON_REQUIRED_STATUSES:
+		_change_status_with_reason(client, order_id, previous_status, target_status, clean_reason)
+	else:
+		# If this update fails, the request rolls back and the new draft disappears with it.
+		update_response = (
+			client
+			.table("orders")
+			.update(order_updates)
+			.eq("id", order_id)
+			.eq("status", previous_status)
+			.execute()
+		)
+		if not (update_response.data or []):
+			frappe.throw(_("ស្ថានភាពត្រូវបានផ្លាស់ប្តូររួចហើយ។ សូមផ្ទុកឡើងវិញ ហើយព្យាយាមម្តងទៀត។"))
 
 	if invoice_created:
 		# Supabase now names this invoice, so a later history error must not roll it back.

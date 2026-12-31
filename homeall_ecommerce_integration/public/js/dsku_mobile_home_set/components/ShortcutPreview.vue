@@ -20,16 +20,6 @@ const rows = computed(() => count(props.shortcut.rowCount, 50));
 
 const title = computed(() => props.shortcut.titles[lang.value] || props.shortcut.titles.en);
 
-// Only the stored value icon_with_text is confirmed; others are read from their name.
-const showIcon = computed(() => {
-	const value = props.shortcut.contentStyle || "";
-	return value.includes("icon") || value.includes("image") || !value.includes("text");
-});
-const showText = computed(() => {
-	const value = props.shortcut.contentStyle || "";
-	return value.includes("text") || !showIcon.value || !/icon|image/.test(value);
-});
-
 const tiles = computed(() => {
 	const published = props.shortcut.items.filter((item) => item.published);
 	return published.slice(0, style.value.maxItems || undefined).map((item) => {
@@ -59,18 +49,17 @@ const gridStyle = computed(() => ({
 }));
 const ALIGN = { start: "flex-start", left: "flex-start", end: "flex-end", right: "flex-end" };
 const tileStyle = computed(() => {
-	const horizontal = props.shortcut.contentLayout === "horizontal";
 	const align = ALIGN[style.value.contentAlignment] || "center";
 	return {
-		flexDirection: horizontal ? "row" : "column",
-		alignItems: horizontal ? "center" : align,
-		justifyContent: horizontal ? align : "center",
+		flexDirection: "column",
+		alignItems: align,
+		justifyContent: "center",
 		gap: px(style.value.iconTitleSpacing),
 		maxWidth: px(props.shortcut.tileWidth || null, 200),
 		minHeight: px(props.shortcut.tileHeight || null),
 		padding: px(style.value.tilePadding),
 		fontSize: px(props.fontSize),
-		textAlign: horizontal || align === "flex-start" ? "left" : align === "flex-end" ? "right" : "center",
+		textAlign: align === "flex-start" ? "left" : align === "flex-end" ? "right" : "center",
 	};
 });
 </script>
@@ -106,11 +95,11 @@ const tileStyle = computed(() => {
 			>
 				<div v-for="(page, i) in pages" :key="i" class="dmh-shortcut-preview__grid" :style="gridStyle">
 					<div v-for="tile in page" :key="tile.id" class="dmh-shortcut-tile" :style="tileStyle">
-						<span v-if="showIcon" class="dmh-shortcut-tile__icon" :style="{ width: px(style.iconSize, 48) }">
+						<span class="dmh-shortcut-tile__icon" :style="{ width: px(style.iconSize, 48) }">
 							<img v-if="tile.image" :src="tile.image" alt="" />
 							<AppIcon v-else name="image" :size="24" />
 						</span>
-						<span v-if="showText" class="dmh-shortcut-tile__label">{{ tile.label }}</span>
+						<span v-if="tile.label" class="dmh-shortcut-tile__label">{{ tile.label }}</span>
 					</div>
 				</div>
 			</div>

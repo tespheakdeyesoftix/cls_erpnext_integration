@@ -3,9 +3,16 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
+from postgrest.exceptions import APIError
+
 from homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1 import order_invoice, orders
 
 ORDER_ID = "00000000-0000-4000-8000-000000001010"
+ADMIN_ID = "00000000-0000-4000-8000-000000002020"
+
+
+def raise_error(message):
+	raise ValueError(message)
 
 
 class FakeInvoice:
@@ -185,8 +192,10 @@ class TestStatusChangeInvoice(TestCase):
 		self.execute = self.update.return_value.eq.return_value.eq.return_value.execute
 		self.execute.return_value = SimpleNamespace(data=[{"id": ORDER_ID}])
 		self.frappe = MagicMock()
-		self.frappe.throw.side_effect = ValueError
+		self.frappe.throw.side_effect = lambda message, **kwargs: raise_error(message)
 		self.frappe.db.get_value.return_value = "Staff"
+		self.frappe.conf = {"supabase_admin_user_id": ADMIN_ID}
+		self.rpc = self.client.rpc
 		self.create = MagicMock(return_value="SINV-0001")
 		self.find = MagicMock(return_value=None)
 		for name, mock in (
@@ -226,9 +235,66 @@ class TestStatusChangeInvoice(TestCase):
 
 	def test_reject_and_cancel_do_not_create_an_invoice(self):
 		for status in ("rejected", "cancelled"):
-			orders.update_order_status(ORDER_ID, status)
-			self.update.assert_called_with({"status": status})
+			orders.update_order_status(ORDER_ID, status, "Out of stock")
 		self.create.assert_not_called()
+
+	def test_reject_and_cancel_send_the_reason_with_the_status(self):
+		for status in ("rejected", "cancelled"):
+			with self.subTest(status=status):
+				result = orders.update_order_status(ORDER_ID, status, "  Out of stock ")
+				self.rpc.assert_called_with(
+					"api_change_order_status",
+					{
+						"p_user": ADMIN_ID,
+						"p_order": ORDER_ID,
+						"p_from_status": "pending",
+						"p_to_status": status,
+						"p_reason": "Out of stock",
+					},
+				)
+				self.assertEqual((result["updated"], result["status"]), (True, status))
+		self.update.assert_not_called()  # a direct update has no reason, so Supabase refuses it
+
+	def test_staff_name_is_saved_on_the_history_row_that_supabase_adds(self):
+		row = {
+			"id": "history", "from_status": "pending", "to_status": "cancelled",
+			"reason": "Out of stock", "changed_by": ADMIN_ID,
+		}
+		orders._get_status_history.side_effect = [[], [row], [row]]
+		orders.update_order_status(ORDER_ID, "cancelled", "Out of stock")
+		self.update.assert_called_once_with({"changed_by": "Staff", "reason": "Out of stock"})
+		self.client.table.return_value.insert.assert_not_called()
+
+	def test_reject_and_cancel_need_a_reason_that_supabase_accepts(self):
+		for status in ("rejected", "cancelled"):
+			for reason in (None, "", "   ", "x" * 501):
+				with self.subTest(status=status, reason=reason), self.assertRaises(ValueError):
+					orders.update_order_status(ORDER_ID, status, reason)
+		self.rpc.assert_not_called()
+		orders.update_order_status(ORDER_ID, "cancelled", "x" * 500)
+		self.rpc.assert_called_once()
+
+	def test_known_supabase_refusals_are_explained(self):
+		for code, message in (
+			("ORDER_STATUS_STALE", "ផ្ទុកឡើងវិញ"),
+			("ORDER_STATUS_TRANSITION_INVALID", "ស្ថានភាពនេះ"),
+			("FORBIDDEN", "supabase_admin_user_id"),
+		):
+			self.rpc.return_value.execute.side_effect = APIError({"message": code, "code": "P0001"})
+			with self.subTest(code=code), self.assertRaisesRegex(ValueError, message):
+				orders.update_order_status(ORDER_ID, "cancelled", "Out of stock")
+
+		self.rpc.return_value.execute.side_effect = APIError({"message": "OTHER", "code": "P0001"})
+		with self.assertRaises(APIError):
+			orders.update_order_status(ORDER_ID, "cancelled", "Out of stock")
+		self.client.table.return_value.insert.assert_not_called()
+
+	def test_missing_supabase_admin_is_reported(self):
+		for value in (None, "not-a-uuid"):
+			self.frappe.conf = {"supabase_admin_user_id": value}
+			with self.subTest(value=value), self.assertRaisesRegex(ValueError, "supabase_admin_user_id"):
+				orders.update_order_status(ORDER_ID, "cancelled", "Out of stock")
+		self.rpc.assert_not_called()
 
 	def test_invoice_error_leaves_supabase_untouched(self):
 		self.create.side_effect = ValueError("no stock account")

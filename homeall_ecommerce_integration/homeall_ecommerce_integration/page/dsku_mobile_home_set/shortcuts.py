@@ -16,8 +16,6 @@ from homeall_ecommerce_integration.homeall_ecommerce_integration.page.dsku_mobil
 
 
 SHORTCUT_OPTIONS = {
-    "content_style": {"icon_only": "Icon Only", "icon_with_text": "Icon with text"},
-    "content_layout": {"vertical": "Vertical", "horizontal": "Horizontal"},
     "presentation": {"scroll": "Scroll", "carousel": "Carousel"},
 }
 
@@ -26,8 +24,6 @@ TITLE_FONT_SIZE = 13
 
 
 OPTION_COLUMNS = {
-    "contentStyle": "content_style",
-    "contentLayout": "content_layout",
     "presentation": "presentation",
 }
 NUMBER_COLUMNS = {
@@ -42,7 +38,6 @@ DATE_COLUMNS = {"startDate": "starts_at", "endDate": "ends_at"}
 ITEM_TEXT_KEYS = ("label", "image_url")
 
 CONFLICT = "This shortcut was changed by someone else. Refresh to load the latest version."
-SELECT_COLUMNS = ["id", "name", "label", "titles", "show_title", *OPTION_COLUMNS.values(), *NUMBER_COLUMNS.values(), *DATE_COLUMNS.values(), "is_publish", "title_font_size", "updated_at", "items"]
 
 def _map_item(item: dict, index: int) -> dict:
     return {
@@ -54,15 +49,17 @@ def _map_item(item: dict, index: int) -> dict:
 
 
 def map_shortcut(row: dict) -> dict:
-    """Map a row of Supabase `app_shortcuts` to the JSON the page renders."""
+    """Map a row of Supabase `app_shortcuts` to the JSON the page renders.
+
+    Display settings whose column is not in the table are left out, and the form then hides them.
+    """
     return {
         "id": row["id"],
         "name": row.get("name") or "",
         "title": row.get("label") or "",
         "titles": _json(row.get("titles"), {}) or {},
         "showTitle": bool(row.get("show_title")),
-        **{key: row.get(column) for key, column in OPTION_COLUMNS.items()},
-        **{key: row.get(column) for key, column in NUMBER_COLUMNS.items()},
+        **{key: row[column] for key, column in {**OPTION_COLUMNS, **NUMBER_COLUMNS}.items() if column in row},
         **{key: _date(row.get(column)) for key, column in DATE_COLUMNS.items()},
         "published": bool(row.get("is_publish")),
         "fontSize": row.get("title_font_size"),
@@ -74,7 +71,8 @@ def map_shortcut(row: dict) -> dict:
 @frappe.whitelist()
 def get_shortcuts() -> dict:
     frappe.only_for("System Manager")
-    rows = init_supabase().table("app_shortcuts").select(", ".join(SELECT_COLUMNS)).order("label").execute().data
+    # "*", because naming a column that was deleted from Supabase makes the whole request fail.
+    rows = init_supabase().table("app_shortcuts").select("*").order("label").execute().data
     return {
         "shortcuts": [map_shortcut(row) for row in rows],
         "options": SHORTCUT_OPTIONS,
@@ -153,14 +151,15 @@ def build_shortcut_update(row: dict, changes: dict) -> dict:
         # Blank languages are left out rather than stored as "".
         update["titles"] = {lang: text.strip() for lang, text in titles.items() if isinstance(text, str) and text.strip()}
 
+    # An old open page can still send a setting whose column was deleted; it is ignored.
     for key, column in OPTION_COLUMNS.items():
-        if key in changes:
+        if key in changes and column in row:
             if changes[key] not in SHORTCUT_OPTIONS[column]:
                 frappe.throw(_("Unknown {0}: {1}").format(column, changes[key]))
             update[column] = changes[key]
 
     for key, column in NUMBER_COLUMNS.items():
-        if key in changes:
+        if key in changes and column in row:
             value = changes[key]
             if type(value) is not int or value < 1:
                 frappe.throw(_("{0}: use a whole number of 1 or more").format(column))
@@ -182,7 +181,7 @@ def build_shortcut_update(row: dict, changes: dict) -> dict:
     if "items" in changes:
         update["items"] = _merge_items(_json(row.get("items"), []) or [], changes["items"])
 
-    if update:
+    if update and "title_font_size" in row:
         update["title_font_size"] = TITLE_FONT_SIZE
     return update
 

@@ -51,7 +51,6 @@ function slideStyle(item) {
 }
 
 function slideText(item) {
-	if (props.banner.contentStyle === "image_only") return null;
 	const { title, subtitle, cta_label } = item.localizations.en;
 	const text = { title: item.showTitle ? title : "", subtitle, cta: cta_label };
 	return text.title || text.subtitle || text.cta ? text : null;

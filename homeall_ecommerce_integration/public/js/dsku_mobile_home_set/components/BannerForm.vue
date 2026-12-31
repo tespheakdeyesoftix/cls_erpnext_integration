@@ -3,7 +3,7 @@ import { computed } from "vue";
 import AppIcon from "./AppIcon.vue";
 import BannerItem from "./BannerItem.vue";
 import BannerPreview from "./BannerPreview.vue";
-import { ASPECT_RATIOS, CONTENT_STYLES, DISPLAY_STYLES, TITLE_LANGUAGES } from "../data";
+import { ASPECT_RATIOS, DISPLAY_STYLES, TITLE_LANGUAGES } from "../data";
 import { formatDateTime } from "../utils";
 
 // `store` is the object returned by useBannerSet(). The form edits store.draft in place;
@@ -90,13 +90,6 @@ function confirmRemove(item) {
 						</select>
 					</label>
 
-					<label class="dmh-field">
-						<span class="dmh-field__label">{{ __("Content style") }}</span>
-						<select v-model="draft.contentStyle" class="dmh-input">
-							<option v-for="c in CONTENT_STYLES" :key="c.value" :value="c.value">{{ __(c.label) }}</option>
-						</select>
-					</label>
-					
 					<label class="dmh-field">
 						<span class="dmh-field__label">{{ __("Maximum items") }}</span>
 						<input v-if="draft.display === 'Single'" class="dmh-input" type="number" value="1" disabled />

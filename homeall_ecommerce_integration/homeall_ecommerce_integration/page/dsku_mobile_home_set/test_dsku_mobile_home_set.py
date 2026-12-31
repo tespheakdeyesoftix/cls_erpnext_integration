@@ -28,7 +28,6 @@ ROW = {
 	"label": "Home",
 	"layout_template": "carousel",
 	"shape_preset": "wide_3_1",
-	"content_style": "text_overlay",
 	"background_color": "#1D5B15",
 	"max_items": 5,
 	"autoplay": True,
@@ -110,7 +109,6 @@ class TestDskuMobileHomeSet(UnitTestCase):
 			"showTitle": False,
 			"display": "Horizontal Cards",
 			"aspect": "Card 3 2",
-			"contentStyle": "image_only",
 			"backgroundColor": "#112233",
 			"maxItems": 8,
 			"autoplay": False,
@@ -163,6 +161,12 @@ class TestDskuMobileHomeSet(UnitTestCase):
 		columns = self.save({"title": "New"})[1]
 		self.assertEqual(set(columns), {"label", "updated_at"})
 
+	def test_removed_content_style_is_not_written(self):
+		# A page opened before the column was deleted from Supabase can still send it.
+		self.assertIsNone(self.save({"contentStyle": "image_only"})[1])
+		columns = self.save({"title": "New", "contentStyle": "image_only"})[1]
+		self.assertEqual(set(columns), {"label", "updated_at"})
+
 	def test_single_turns_off_rotation(self):
 		columns = self.save({"display": "Single", "autoplay": True, "maxItems": 4})[1]
 		self.assertEqual(columns["max_items"], 1)
@@ -170,7 +174,6 @@ class TestDskuMobileHomeSet(UnitTestCase):
 
 	def test_invalid_or_stale_saves_are_rejected(self):
 		for change in (
-			{"contentStyle": "x"},
 			{"backgroundColor": "red"},
 			{"maxItems": 0},
 			{"maxItems": ""},

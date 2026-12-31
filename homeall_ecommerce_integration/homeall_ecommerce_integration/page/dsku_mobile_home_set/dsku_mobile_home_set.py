@@ -13,7 +13,6 @@ from homeall_ecommerce_integration.r2_storage.utils import image_type
 # Supabase enum values -> labels the Vue page uses (see public/js/dsku_mobile_home_set/data.js).
 DISPLAY = {"single": "Single", "carousel": "Carousel", "horizontal_cards": "Horizontal Cards"}
 ASPECT = {"wide_3_1": "Wide 3 1", "hero_16_9": "Hero 16 9","card_3_2": "Card 3 2",  "square_1_1": "Square 1 1"}
-CONTENT_STYLES = ("image_only", "text_overlay", "image_with_caption")
 LINK_TYPES = {"none": "None", "category": "Category", "brand": "Brand", "product": "Product", "collection": "Collection", "url": "URL", "deeplink": "Deeplink"}
 
 # Page labels -> Supabase enum values, for saving.
@@ -99,7 +98,6 @@ def map_banner(b: dict) -> dict:
         "title": b.get("label") or "",
         "display": DISPLAY.get(b.get("layout_template"), "Carousel"),
         "aspect": ASPECT.get(b.get("shape_preset"), "Hero 16 9"),
-        "contentStyle": _first(b, "content_style", "conent_style", default="image_only"),
         "backgroundColor": background_color,
         "maxItems": b.get("max_items"),
         "autoplay": bool(b.get("autoplay")),
@@ -306,13 +304,6 @@ def build_banner_update(row: dict, changes: dict) -> dict:
 
     if "loop" in changes:
         update["loop"] = bool(changes["loop"])
-
-    if "contentStyle" in changes:
-        if changes["contentStyle"] not in CONTENT_STYLES:
-            frappe.throw(_("Unknown content style {0}").format(changes["contentStyle"]))
-        # map_banner also accepts the misspelled column name, so write the one that exists
-        column = "conent_style" if "conent_style" in row and "content_style" not in row else "content_style"
-        update[column] = changes["contentStyle"]
 
     if "backgroundColor" in changes:
         color = str(changes["backgroundColor"] or "").strip()

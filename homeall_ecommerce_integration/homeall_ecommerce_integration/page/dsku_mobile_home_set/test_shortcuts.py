@@ -23,8 +23,6 @@ ROW = {
 	"name": "dsku.home.shortcut",
 	"label": "Brands",
 	"display_style": "icon",
-	"content_style": "old_style",
-	"content_layout": "old_layout",
 	"presentation": "scroll",
 	"tile_width": 200,
 	"tile_height": 131,
@@ -43,17 +41,17 @@ ROW = {
 
 
 class TestShortcuts(UnitTestCase):
-	def save(self, changes, updated_at=ROW["updated_at"], same_name=()):
+	def save(self, changes, updated_at=ROW["updated_at"], same_name=(), row=ROW):
 		"""Run save_shortcut against a fake table; returns (page result, columns written)."""
 		table = MagicMock()
 		found = table.select.return_value.eq.return_value
-		found.limit.return_value.execute.return_value.data = [deepcopy(ROW)]
+		found.limit.return_value.execute.return_value.data = [deepcopy(row)]
 		found.neq.return_value.limit.return_value.execute.return_value.data = list(same_name)
 
 		def update(columns):
 			query = MagicMock()
 			query.eq.return_value = query
-			query.execute.return_value.data = [{**deepcopy(ROW), **columns}]
+			query.execute.return_value.data = [{**deepcopy(row), **columns}]
 			return query
 
 		table.update.side_effect = update
@@ -68,8 +66,6 @@ class TestShortcuts(UnitTestCase):
 			"title": "New",
 			"titles": {"en": "Promo", "km": "ខ្មែរ"},
 			"showTitle": False,
-			"contentStyle": "icon_with_text",
-			"contentLayout": "vertical",
 			"presentation": "carousel",
 			"tileWidth": 80,
 			"tileHeight": 104,
@@ -86,6 +82,29 @@ class TestShortcuts(UnitTestCase):
 			with self.subTest(key=key):
 				self.assertNotEqual(before[key], value)
 				self.assertEqual(result[key], value)
+
+	def test_deleted_columns_do_not_break_load_or_save(self):
+		deleted = {"presentation", "tile_width", "row_count", "title_font_size"}
+		row = {column: value for column, value in ROW.items() if column not in deleted}
+		with patch.object(frappe, "only_for"), patch.object(page, "init_supabase") as client:
+			select = client.return_value.table.return_value.select
+			select.return_value.order.return_value.execute.return_value.data = [deepcopy(row)]
+			result = page.get_shortcuts()
+		# Naming a deleted column makes Supabase reject the whole request.
+		select.assert_called_once_with("*")
+		shortcut = result["shortcuts"][0]
+		self.assertEqual((shortcut["name"], shortcut["tileHeight"]), (ROW["name"], ROW["tile_height"]))
+		self.assertFalse({"presentation", "tileWidth", "rowCount"} & shortcut.keys())
+		# A page opened before the columns were deleted can still send them.
+		old_page = {
+			"contentStyle": "icon_only",
+			"contentLayout": "vertical",
+			"presentation": "carousel",
+			"tileWidth": 80,
+		}
+		self.assertIsNone(self.save(old_page, row=row)[1])
+		columns = self.save({**old_page, "title": "New"}, row=row)[1]
+		self.assertEqual(set(columns), {"label", "updated_at"})
 
 	def test_font_size_is_always_13(self):
 		result, columns = self.save({"title": "New"})

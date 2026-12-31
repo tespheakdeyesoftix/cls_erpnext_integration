@@ -368,12 +368,8 @@ def _queue_product_batch(after="", failures=0):
 
 
 def sync_product_batch(after="", failures=0):
-    """Sync the next unsynced products after the item name ``after``, then queue the next job.
 
-    Only one product job waits in the queue at a time, so the queue cannot overflow.
-    A failed batch is skipped and stays unsynced for the next sync. ``failures`` counts
-    the failed jobs in a row.
-    """
+    
     filters = {**PRODUCT_FILTERS, "custom_is_synced": 0}
     if after:
         filters["name"] = [">", after]

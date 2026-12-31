@@ -260,6 +260,7 @@ r2_upload_doctypes = {
 
 extend_doctype_class = {
     "File": ["homeall_ecommerce_integration.r2_storage.file_handler.R2FileMixin"],
+    "Workflow": ["homeall_ecommerce_integration.overrides.workflow.VirtualDocTypeWorkflowMixin"],
 }
 
 scheduler_events = {

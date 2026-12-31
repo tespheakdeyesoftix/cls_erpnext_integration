@@ -15,7 +15,6 @@ const BANNER_FIELDS = [
 	"showTitle",
 	"display",
 	"aspect",
-	"contentStyle",
 	"backgroundColor",
 	"maxItems",
 	"autoplay",
@@ -103,7 +102,7 @@ export function changes(saved, draft) {
 
 function itemErrors(item) {
 	const errors = {};
-	// Image-only banners (content_style image_only) have no title.
+	// A banner that is only an image has no title.
 	const english = item.localizations.en;
 	if (!english.title.trim() && !english.image_url) errors.title = __("Add an English title or main image");
 	if (item.linkType !== "None" && !item.linkTarget.trim()) {
