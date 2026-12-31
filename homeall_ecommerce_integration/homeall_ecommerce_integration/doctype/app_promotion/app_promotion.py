@@ -72,3 +72,11 @@ class AppPromotion(Document):
 			"Use Sync to App Database > Remove Promotion from App to disable this promotion in the app. "
 			"If it has no orders, its record will be deleted from the app database."
 		)
+
+	def after_delete(self):
+		# Not on_trash: Frappe runs on_trash before it checks for linked records.
+		from homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.app_promotion_sync import (
+			remove_deleted_promotion,
+		)
+
+		remove_deleted_promotion(self)

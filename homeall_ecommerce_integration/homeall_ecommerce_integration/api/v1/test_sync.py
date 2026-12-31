@@ -1,9 +1,10 @@
 from unittest import TestCase
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import httpx
 from postgrest.exceptions import APIError
 
+from homeall_ecommerce_integration import hooks
 from homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1 import sync
 
 PARENTS = {"Root": None, "Food": "Root", "Snacks": "Food", "Drinks": "Food"}
@@ -57,6 +58,113 @@ class TestUpsertItemGroup(TestCase):
 		self.assertEqual(uploads, ["Root", "Food", "Snacks", "Drinks"])
 		self.assertEqual(self.events[-1], ("commit",))
 		sync.sync_translations.assert_called_once_with("Item Group", IDS)
+
+
+class TestPriceList(TestCase):
+	"""Fully mocked: no site database or Supabase access."""
+
+	SUPABASE_ID = "00000000-0000-4000-8000-000000000001"
+
+	def setUp(self):
+		self.supabase = MagicMock()
+		self.db = MagicMock()
+		self.db.get_value.return_value = None  # no other list with the same ID
+		self.log_error = MagicMock()
+		self.init_supabase = MagicMock(return_value=self.supabase)
+		for mocked in (
+			patch.object(sync.frappe, "db", self.db),
+			patch.object(sync.frappe, "log_error", self.log_error),
+			patch.object(sync.frappe, "get_traceback", return_value="traceback"),
+			patch.object(sync.frappe, "throw", side_effect=sync.frappe.ValidationError),
+			patch.object(sync, "_", side_effect=lambda text: text),
+			patch.object(sync, "init_supabase", self.init_supabase),
+		):
+			mocked.start()
+			self.addCleanup(mocked.stop)
+
+	def price_list(self, **values):
+		return sync.frappe._dict(
+			{"name": "Retail", "price_list_name": "Retail", "custom_supabase_id": self.SUPABASE_ID, **values}
+		)
+
+	def test_sync_sends_only_existing_columns(self):
+		self.assertEqual(
+			sync.prepare_price_list_data(self.price_list(custom_is_publish=0), self.SUPABASE_ID),
+			{"id": self.SUPABASE_ID, "price_list_name": "Retail"},
+		)
+
+	def test_delete_removes_the_prices_and_then_the_list(self):
+		sync.delete_price_list(self.price_list(), "after_delete")
+
+		# Every call on the client, so an unfiltered delete or another table would fail here.
+		self.assertEqual(
+			self.supabase.mock_calls,
+			[
+				*call.table("product_prices").delete().eq("price_list_id", self.SUPABASE_ID).execute().call_list(),
+				*call.table("price_lists").delete().eq("id", self.SUPABASE_ID).execute().call_list(),
+			],
+		)
+		self.log_error.assert_not_called()
+		sync.frappe.throw.assert_not_called()
+
+	def test_delete_without_a_valid_id_makes_no_request(self):
+		for supabase_id in (None, "", "not-a-uuid"):
+			with self.subTest(supabase_id=supabase_id):
+				sync.delete_price_list(self.price_list(custom_supabase_id=supabase_id))
+
+		self.init_supabase.assert_not_called()
+		sync.frappe.throw.assert_not_called()
+
+	def test_delete_is_stopped_when_another_list_has_the_same_id(self):
+		self.db.get_value.return_value = "Wholesale"
+		with self.assertRaises(sync.frappe.ValidationError):
+			sync.delete_price_list(self.price_list(), "after_delete")
+
+		self.init_supabase.assert_not_called()
+
+	def test_supabase_error_is_logged_and_stops_the_delete(self):
+		execute = self.supabase.table.return_value.delete.return_value.eq.return_value.execute
+		refused = APIError({"message": "still referenced", "code": "23503"})
+		for name, responses in (
+			("prices fail", [httpx.ConnectError("down")]),
+			("list is refused", [MagicMock(), refused]),
+		):
+			with self.subTest(name):
+				self.log_error.reset_mock()
+				execute.reset_mock()
+				execute.side_effect = responses
+				with self.assertRaises(sync.frappe.ValidationError):
+					sync.delete_price_list(self.price_list(), "after_delete")
+
+				self.assertEqual(execute.call_count, len(responses))
+				self.log_error.assert_called_once()
+				logged = self.log_error.call_args.kwargs
+				self.assertEqual(logged["title"], "Supabase Price List Delete Error")
+				self.assertIn("Retail", logged["message"])
+				# A normal insert would be lost when the failed delete is rolled back.
+				self.assertTrue(logged["defer_insert"])
+
+	def test_merge_is_blocked_but_rename_is_not(self):
+		sync.block_price_list_merge(self.price_list(), "before_rename", "Retail", "Shop", False)
+		sync.block_price_list_merge(
+			self.price_list(custom_supabase_id=None), "before_rename", "Retail", "Shop", True
+		)
+		sync.frappe.throw.assert_not_called()
+
+		with self.assertRaises(sync.frappe.ValidationError):
+			sync.block_price_list_merge(self.price_list(), "before_rename", "Retail", "Shop", True)
+
+	def test_hooks_are_only_on_price_list(self):
+		events = hooks.doc_events["Price List"]
+
+		self.assertEqual(events["after_delete"], f"{sync.__name__}.delete_price_list")
+		self.assertEqual(events["before_rename"], f"{sync.__name__}.block_price_list_merge")
+		self.assertNotIn("on_trash", events)
+		for event in ("after_insert", "on_update", "after_rename"):
+			self.assertEqual(events[event], "homeall_ecommerce_integration.controller.update_sync_status")
+		for doctype, other_events in hooks.doc_events.items():
+			if doctype != "Price List":
+				self.assertNotIn("price_list", str(other_events))
 
 
 class FakeSite:

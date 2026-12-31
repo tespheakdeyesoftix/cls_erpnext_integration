@@ -13,6 +13,9 @@ from frappe.tests import UnitTestCase
 from homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1 import (
 	app_promotion_service as service,
 )
+from homeall_ecommerce_integration.homeall_ecommerce_integration.doctype.app_promotion.app_promotion import (
+	AppPromotion,
+)
 
 
 ITEM_ID = "55555555-5555-4555-8555-555555555555"
@@ -323,6 +326,67 @@ class TestAppPromotion(UnitTestCase):
 			service.remove_promotion_from_app(doc.name)
 
 		log_error.assert_called_once_with("Promotion RPC: disable_promotion", doc.name)
+
+	def _delete(self, supabase, name="11111111-1111-4111-8111-111111111111"):
+		"""Run the after_delete hook of an unsynced draft without a site or Supabase."""
+		doc = SimpleNamespace(name=name, title="October Promotion", docstatus=0, is_synced=0)
+		with (
+			patch.object(service.sync, "init_supabase", return_value=supabase) as init_supabase,
+			patch.object(service, "_", side_effect=lambda text: text),
+			patch.object(service.frappe, "get_traceback", return_value="traceback"),
+			patch.object(service.frappe, "log_error") as log_error,
+			patch.object(service.frappe, "throw", side_effect=frappe.ValidationError),
+		):
+			try:
+				AppPromotion.after_delete(doc)
+				failed = False
+			except frappe.ValidationError:
+				failed = True
+		return failed, init_supabase, log_error
+
+	def _supabase_with_promotions(self, rows):
+		supabase = MagicMock()
+		query = supabase.table.return_value.select.return_value.eq.return_value.limit.return_value
+		query.execute.return_value = SimpleNamespace(data=rows)
+		return supabase
+
+	def test_delete_disables_the_promotion_in_the_app(self):
+		name = "11111111-1111-4111-8111-111111111111"
+		supabase = self._supabase_with_promotions([{"id": name}])
+
+		failed, _init, log_error = self._delete(supabase)
+
+		self.assertFalse(failed)
+		supabase.table.assert_called_once_with("promotions")
+		supabase.table.return_value.select.return_value.eq.assert_called_once_with("id", name)
+		supabase.rpc.assert_called_once_with("disable_promotion", {"promotion_id": name})
+		supabase.rpc.return_value.execute.assert_called_once_with()
+		supabase.table.return_value.delete.assert_not_called()
+		log_error.assert_not_called()
+
+	def test_delete_of_a_promotion_never_sent_to_the_app_skips_the_rpc(self):
+		supabase = self._supabase_with_promotions([])
+
+		failed, _init, _log_error = self._delete(supabase)
+
+		self.assertFalse(failed)
+		supabase.rpc.assert_not_called()
+
+	def test_delete_with_an_invalid_uuid_makes_no_request(self):
+		failed, init_supabase, _log_error = self._delete(MagicMock(), name="invalid-uuid")
+
+		self.assertFalse(failed)
+		init_supabase.assert_not_called()
+
+	def test_delete_is_stopped_and_logged_when_the_app_database_fails(self):
+		supabase = self._supabase_with_promotions([{"id": "11111111-1111-4111-8111-111111111111"}])
+		supabase.rpc.return_value.execute.side_effect = RuntimeError("offline")
+
+		failed, _init, log_error = self._delete(supabase)
+
+		self.assertTrue(failed)
+		log_error.assert_called_once()
+		self.assertTrue(log_error.call_args.kwargs["defer_insert"])
 
 	def test_submit_endpoint_checks_system_manager_before_loading_document(self):
 		with (

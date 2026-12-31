@@ -1,6 +1,7 @@
 import frappe
 import httpx
 import json
+from frappe import _
 from frappe.utils import get_datetime
 import uuid
 from homeall_ecommerce_integration.controller import is_valid_uuid,slugify
@@ -70,6 +71,47 @@ def sync_price_list_queues():
         job_name="sync_price_list", # specify a job name
         # enqueue_after_commit=True,
     )  
+
+def delete_price_list(doc, method=None):
+    """Delete the list and its prices in Supabase. An error here also cancels the ERPNext delete."""
+    supabase_id = doc.get("custom_supabase_id")
+    if not is_valid_uuid(supabase_id):
+        return
+
+    # The row in ERPNext is already deleted here, so a match is another list.
+    other = frappe.db.get_value("Price List", {"custom_supabase_id": supabase_id}, "name")
+    if other:
+        frappe.throw(
+            _("Price List {0} was not deleted because Price List {1} uses the same Supabase ID.").format(
+                doc.name, other
+            )
+        )
+
+    try:
+        supabase = init_supabase()
+        # Prices first: ERPNext has no Item Price left for this list, so a retry after a failure is safe.
+        supabase.table("product_prices").delete().eq("price_list_id", supabase_id).execute()
+        supabase.table("price_lists").delete().eq("id", supabase_id).execute()
+    except Exception:
+        frappe.log_error(
+            title="Supabase Price List Delete Error",
+            message=f"Price List: {doc.name}\n\n{frappe.get_traceback()}",
+            defer_insert=True,
+        )
+        frappe.throw(
+            _(
+                "Price List {0} was not deleted because it could not be removed from Supabase. "
+                "It may still be in use there, or Supabase may be unavailable."
+            ).format(doc.name)
+        )
+
+
+def block_price_list_merge(doc, method=None, old=None, new=None, merge=False):
+    """A merge deletes the old list, and its moved prices would be missing in Supabase."""
+    if merge and is_valid_uuid(doc.get("custom_supabase_id")):
+        frappe.throw(
+            _("Price List {0} cannot be merged because it is linked to Supabase.").format(doc.name)
+        )
 ## end sync price list
 
 ## sync item price

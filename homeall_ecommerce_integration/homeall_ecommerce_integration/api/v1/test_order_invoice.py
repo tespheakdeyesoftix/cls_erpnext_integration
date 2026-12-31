@@ -28,6 +28,8 @@ class FakeInvoice:
 		self.flags = SimpleNamespace()
 		self.values = {}
 		self.items = []
+		self.payments = []
+		self.is_pos = 0
 		self.taxes = None
 		self.inserted = False
 
@@ -35,12 +37,13 @@ class FakeInvoice:
 		self.values.update(values)
 
 	def append(self, table, row):
-		self.items.append(row)
+		getattr(self, table).append(row)
 
 	def set(self, field, value):
 		setattr(self, field, value)
 
 	def set_missing_values(self):
+		self.is_pos_for_defaults = self.is_pos
 		self.taxes = ["default tax"]
 		self.taxes_and_charges = "Default Template"
 
@@ -124,13 +127,15 @@ class TestResolveCustomer(InvoiceTestCase):
 
 
 class TestCreateDraftInvoice(InvoiceTestCase):
-	def create(self, order, grand_total=16, khr_rate=4000):
+	def create(self, order, grand_total=16, khr_rate=4000, payment_account="ABA - H"):
 		client = MagicMock()
 		query = client.table.return_value.select.return_value.eq.return_value.limit.return_value
 		query.execute.return_value.data = [order]
 		self.invoice = FakeInvoice(grand_total)
 		self.frappe.new_doc.return_value = self.invoice
-		self.frappe.db.get_value.return_value = "Homeall"
+		self.frappe.db.get_value.side_effect = lambda doctype, *args, **kwargs: (
+			payment_account if doctype == "Mode of Payment Account" else "Homeall"
+		)
 		with (
 			patch("erpnext.stock.get_item_details.get_conversion_factor", return_value={"conversion_factor": 12}),
 			patch("erpnext.setup.utils.get_exchange_rate", return_value=khr_rate) as self.get_rate,
@@ -158,6 +163,43 @@ class TestCreateDraftInvoice(InvoiceTestCase):
 		self.assertIsNone(self.invoice.taxes_and_charges)
 		self.frappe.db.commit.assert_not_called()
 
+	def test_paid_aba_order_is_paid_in_full_without_the_delivery_fee(self):
+		self.create(
+			make_order(payment_method="aba_qr_pay", payment_status="paid", payment_transaction_id="TXN-1")
+		)
+		self.assertEqual(self.invoice.is_pos, 1)
+		self.assertEqual(
+			self.invoice.payments,
+			[{"mode_of_payment": "ABA Bank-USD-000580108", "amount": 16, "reference_no": "TXN-1"}],
+		)
+		self.frappe.db.get_value.assert_any_call(
+			"Mode of Payment Account",
+			{"parent": "ABA Bank-USD-000580108", "company": "Homeall"},
+			"default_account",
+		)
+		# A POS Profile must not choose the defaults of the items
+		self.assertEqual(self.invoice.is_pos_for_defaults, 0)
+		self.assertTrue(self.invoice.inserted)
+
+	def test_order_that_is_not_paid_by_aba_gets_no_payment(self):
+		for method, status in (
+			("cash_on_delivery", "pay_on_delivery"),
+			("cash_on_delivery", "paid"),
+			("aba_qr_pay", "pending"),
+			("aba_qr_pay", "failed"),
+			("aba_qr_pay", "refunded"),
+		):
+			with self.subTest(method=method, status=status):
+				# The account is needed only when there is a payment
+				self.create(make_order(payment_method=method, payment_status=status), payment_account=None)
+				self.assertEqual((self.invoice.is_pos, self.invoice.payments), (0, []))
+				self.assertTrue(self.invoice.inserted)
+
+	def test_missing_payment_account_is_reported_before_insert(self):
+		with self.assertRaisesRegex(ValueError, "Homeall in Mode of Payment ABA Bank-USD-000580108"):
+			self.create(make_order(payment_method="aba_qr_pay", payment_status="paid"), payment_account=None)
+		self.assertFalse(self.invoice.inserted)
+
 	def test_khr_rate_and_total_are_ready_before_insert(self):
 		self.create(make_order())
 		self.get_rate.assert_called_once_with("USD", "KHR", "2026-12-29", "for_selling")
@@ -183,6 +225,19 @@ class TestCreateDraftInvoice(InvoiceTestCase):
 		self.frappe.db.get_value.side_effect = ["Company A", "Company B"]
 		with self.assertRaisesRegex(ValueError, "different companies"):
 			order_invoice._resolve_company([{"shipping_warehouse": "A"}, {"shipping_warehouse": "B"}])
+
+
+class TestIgnorePosProfile(TestCase):
+	def ignored(self, **values):
+		doc = MagicMock(flags=SimpleNamespace(ignore_pos_profile=False))
+		doc.get.side_effect = values.get
+		order_invoice.ignore_pos_profile(doc, "before_validate")
+		return doc.flags.ignore_pos_profile
+
+	def test_only_online_orders_without_a_chosen_profile_ignore_it(self):
+		self.assertTrue(self.ignored(custom_online_order_id=ORDER_ID))
+		self.assertFalse(self.ignored(custom_online_order_id=ORDER_ID, pos_profile="Shop"))
+		self.assertFalse(self.ignored())
 
 
 class TestStatusChangeInvoice(TestCase):

@@ -230,12 +230,23 @@ doc_events = {
         for doctype in SYNC_DOCTYPES
     },
  
+    "Sales Invoice": {
+        "before_validate": "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.order_invoice.ignore_pos_profile",
+    },
     "File": {
         "after_insert": "homeall_ecommerce_integration.file_attachment.after_insert",
         "on_update": "homeall_ecommerce_integration.file_attachment.on_update",
         "on_trash": "homeall_ecommerce_integration.file_attachment.on_trash",
     }
 }
+
+# after_delete, not on_trash: Frappe runs on_trash before it checks for linked records.
+doc_events["Price List"]["after_delete"] = (
+    "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.delete_price_list"
+)
+doc_events["Price List"]["before_rename"] = (
+    "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.block_price_list_merge"
+)
 
 # Catalog API caches (wholesales / sale_forces): drop the category tree when Item Groups change.
 _CLEAR_CATEGORY_CACHE = "homeall_ecommerce_integration.api.wholesales.v1.cache.clear_category_cache"

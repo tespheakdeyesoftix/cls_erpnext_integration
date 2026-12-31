@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 import frappe
+from frappe import _
 from frappe.utils import flt, get_datetime, get_url
 
 from homeall_ecommerce_integration.controller import is_valid_uuid
@@ -78,6 +79,31 @@ def remove_promotion_from_app(name: str):
 		frappe.throw("The App Promotion name must be a valid UUID.")
 
 	return _execute_promotion_rpc(doc.name, "disable_promotion", id_parameter="promotion_id")
+
+
+def remove_deleted_promotion(doc):
+	"""Remove a deleted promotion from the app. An error here also cancels the ERPNext delete."""
+	if not is_valid_uuid(doc.name):
+		return
+
+	try:
+		supabase = sync.init_supabase()
+		# is_synced is cleared by every edit, so only Supabase knows if the promotion was ever sent.
+		if not supabase.table("promotions").select("id").eq("id", doc.name).limit(1).execute().data:
+			return
+		# Not a plain delete: the function keeps promotions that have orders and only disables them.
+		supabase.rpc("disable_promotion", {"promotion_id": doc.name}).execute()
+	except Exception:
+		frappe.log_error(
+			title="Supabase Promotion Delete Error",
+			message=f"Promotion: {doc.name}\n\n{frappe.get_traceback()}",
+			defer_insert=True,  # a normal insert is lost when the failed delete is rolled back
+		)
+		frappe.throw(
+			_("App Promotion {0} was not deleted because it could not be removed from the app database.").format(
+				doc.title or doc.name
+			)
+		)
 
 
 @frappe.whitelist(methods=["POST"])

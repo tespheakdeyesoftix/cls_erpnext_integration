@@ -43,7 +43,9 @@
   "column_break_payment",
   "payment_transaction_id",
   "payment_reference",
-  "payment_qr_image_url"
+  "payment_qr_image_url",
+  "timeline_tab",
+  "timeline_html"
  ],
  "fields": [
   {
@@ -303,6 +305,16 @@
    "label": "Payment QR Image URL",
    "options": "URL",
    "read_only": 1
+  },
+  {
+   "fieldname": "timeline_tab",
+   "fieldtype": "Tab Break",
+   "label": "Timeline"
+  },
+  {
+   "fieldname": "timeline_html",
+   "fieldtype": "HTML",
+   "label": "Timeline"
   }
  ],
  "grid_page_length": 50,
@@ -310,7 +322,7 @@
  "is_virtual": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-30 15:05:56.043450",
+ "modified": "2026-12-31 16:21:00.000000",
  "modified_by": "Administrator",
  "module": "Homeall Ecommerce Integration",
  "name": "Homeall Market Order",

@@ -9,7 +9,7 @@ const render = (name) =>
 	read(name).replace(/{% include ".*\/([^/]+)" %}/, (_match, file) => read(file));
 
 function setup(doc) {
-	const state = { alerts: [], dialogs: [], options: {}, frozen: 1, can_read: true };
+	const state = { alerts: [], dialogs: [], options: {}, frozen: 1, can_read: true, requests: [] };
 	const context = vm.createContext({ __: (text, args = []) => args.reduce((t, a, i) => t.replace(`{${i}}`, a), text) });
 	context.frappe = {
 		listview_settings: {},
@@ -28,7 +28,14 @@ function setup(doc) {
 				}
 			},
 		},
-		form: { formatters: { Code: (value) => `<pre>${value}</pre>` } },
+		form: {
+			formatters: {
+				Code: (value) => `<pre>${value}</pre>`,
+				Datetime: (value) => `at ${value}`,
+			},
+		},
+		xcall: (...args) =>
+			new Promise((resolve, reject) => state.requests.push({ args, resolve, reject })),
 		model: { can_read: () => state.can_read },
 		utils: {
 			escape_html: (text) => text.replaceAll("<", "&lt;"),
@@ -46,6 +53,7 @@ function setup(doc) {
 		},
 		disable_save: () => (state.save_disabled = true),
 		get_docfield: (name) => fields[name],
+		get_field: (name) => fields[name] && { html: (html) => (state.timeline = html) },
 		set_df_property: (name, property, value) => {
 			fields[name][property] = value;
 			if (property === "options") state.options[name] = value;
@@ -200,6 +208,94 @@ test("an address that has nothing to show as a card stays as it is", () => {
 		const form = open({ delivery_address_snapshot: value });
 		assert.equal(format(form, "delivery_address_snapshot"), `<pre>${value}</pre>`);
 	}
+});
+
+const ACCEPTED = {
+	from_status: "pending",
+	to_status: "accepted",
+	changed_at: "2026-12-31T08:00:00+00:00",
+	changed_by: "Staff",
+	reason: null,
+};
+// Spread into an array of this context, because deepEqual also compares prototypes
+const timeline = (form, status, history) => [
+	...form.context.homeall.market_order
+		.get_timeline(status, history, "2026-12-31 13:57:09")
+		.map((step) => `${step.status}:${step.state}`),
+];
+
+test("the timeline shows what happened, the current status and what is left", () => {
+	const form = open({ status: "pending" });
+	assert.deepEqual(timeline(form, "pending", []), [
+		"order_placed:done",
+		"pending:current",
+		"accepted:next",
+		"processing:next",
+		"out_for_delivery:next",
+		"delivered:next",
+		"completed:next",
+	]);
+
+	// Newest first, with the first status and a change that was saved twice
+	const processing = { from_status: "accepted", to_status: "processing" };
+	const history = [processing, ACCEPTED, ACCEPTED, { from_status: null, to_status: "pending" }];
+	assert.deepEqual(timeline(form, "processing", history), [
+		"order_placed:done",
+		"accepted:done",
+		"processing:current",
+		"out_for_delivery:next",
+		"delivered:next",
+		"completed:next",
+	]);
+	assert.equal(history[0], processing); // the caller's list is not reversed
+});
+
+test("nothing is left after an order is closed", () => {
+	const form = open({ status: "pending" });
+	for (const status of ["rejected", "cancelled"]) {
+		assert.deepEqual(timeline(form, status, [{ from_status: "pending", to_status: status }]), [
+			"order_placed:done",
+			`${status}:current`,
+		]);
+	}
+	assert.equal(timeline(form, "completed", []).at(-1), "completed:current");
+});
+
+test("the Timeline tab loads the history and escapes it", async () => {
+	const { state } = open({ status: "accepted", created_at: "2026-12-31 13:57:09" });
+	assert.match(state.timeline, /Loading/);
+	const [{ args, resolve }] = state.requests;
+	assert.match(args[0], /orders\.get_order_status_history$/);
+	assert.equal(args[1].order_id, "order-1");
+	assert.equal(args[2], "GET");
+
+	const text = "<img src=x>";
+	const user_id = "00000000-0000-4000-8000-000000002020";
+	resolve({
+		status: "accepted",
+		history: [
+			{ ...ACCEPTED, changed_by: text, reason: text },
+			{ from_status: "x", to_status: "pending", changed_by: user_id },
+		],
+	});
+	await new Promise(setImmediate);
+	assert.match(state.timeline, /at 2026-12-31 13:57:09/);
+	assert.match(state.timeline, /at 2026-12-31T08:00:00\+00:00 · By &lt;img/);
+	assert.equal(state.timeline.split("aria-current").length, 2);
+	assert.doesNotMatch(state.timeline, /<img|undefined|null/);
+	assert.ok(!state.timeline.includes(user_id));
+});
+
+test("a failed or late history request does not show the wrong timeline", async () => {
+	const { state, frm } = open({ status: "pending" });
+	state.events.refresh(frm); // for example after a Workflow action
+	const [late, latest] = state.requests;
+	latest.reject(new Error("offline"));
+	await new Promise(setImmediate);
+	assert.match(state.timeline, /Could not load the timeline/);
+	late.resolve({ status: "pending", history: [] });
+	await new Promise(setImmediate);
+	assert.match(state.timeline, /Could not load the timeline/);
 });
 
 test("every status option has a label, in the form and in the list", () => {

@@ -12,9 +12,11 @@ from frappe.utils import cstr, flt
 ORDER_LINK_FIELD = "custom_online_order_id"
 GENERAL_CUSTOMER = "App User"
 INVOICE_STATUSES = frozenset({"accepted", "processing", "out_for_delivery", "delivered", "completed"})
+# Supabase payment method -> Mode of Payment. It needs a default account for the invoice's company.
+PAYMENT_MODES = {"aba_qr_pay": "ABA Bank-USD-000580108"}
 INVOICE_ORDER_FIELDS = (
 	"id,user_id,erp_customer,currency,cart_discount_amount,tax_amount,shipping_amount,total_amount,"
-	"payment_method,note,delivery_address_snapshot,"
+	"payment_method,payment_status,payment_transaction_id,note,delivery_address_snapshot,"
 	"items:order_items(id,erp_item_code,line_type,uom,quantity,base_unit_price,unit_price,shipping_warehouse)"
 )
 
@@ -120,6 +122,40 @@ def _set_khr_exchange_rate(invoice: Any) -> None:
 	invoice.custom_exchange_rate_khr = rate
 
 
+def _get_payment_mode(order: dict[str, Any], company: str) -> str | None:
+	"""Return the Mode of Payment of an order the customer has already paid, or None."""
+	if order.get("payment_status") != "paid":
+		return None
+	mode = PAYMENT_MODES.get(order.get("payment_method"))
+	if mode and not frappe.db.get_value(
+		"Mode of Payment Account", {"parent": mode, "company": company}, "default_account"
+	):
+		frappe.throw(
+			_("Set a default account for {0} in Mode of Payment {1} before accepting this paid order.").format(
+				company, mode
+			)
+		)
+	return mode
+
+
+def _add_payment(invoice: Any, mode: str, transaction_id: str | None) -> None:
+	"""Pay the invoice in full. The delivery fee is not invoiced, so it is not in the payment either."""
+	invoice.is_pos = 1
+	invoice.append(
+		"payments",
+		{"mode_of_payment": mode, "amount": invoice.grand_total, "reference_no": transaction_id},
+	)
+
+
+def ignore_pos_profile(doc: Any, method: str | None = None) -> None:
+	"""Keep the checkout prices when staff save or submit the invoice of an online order.
+
+	ERPNext gives every invoice with a payment a POS Profile, which can add taxes and change the price list.
+	"""
+	if doc.get(ORDER_LINK_FIELD) and not doc.get("pos_profile"):
+		doc.flags.ignore_pos_profile = True
+
+
 def _build_remarks(order: dict[str, Any], customer: str) -> str:
 	address = order.get("delivery_address_snapshot") or {}
 	lines = [f"Online Order: {order['id']}"]
@@ -153,11 +189,13 @@ def create_draft_invoice(client: Any, order_id: str) -> str:
 		frappe.throw(_("Orders with tax cannot be invoiced automatically. Create the Sales Invoice manually."))
 
 	customer = resolve_customer(order)
+	company = _resolve_company(items)
+	payment_mode = _get_payment_mode(order, company)
 	invoice = frappe.new_doc("Sales Invoice")
 	invoice.update(
 		{
 			"customer": customer,
-			"company": _resolve_company(items),
+			"company": company,
 			"currency": order["currency"],
 			"update_stock": 1,
 			"ignore_pricing_rule": 1,
@@ -179,6 +217,8 @@ def create_draft_invoice(client: Any, order_id: str) -> str:
 	_set_khr_exchange_rate(invoice)
 	# A Before Validate script derives the KHR amount from the total, so it must exist before insert.
 	invoice.calculate_taxes_and_totals()
+	if payment_mode:
+		_add_payment(invoice, payment_mode, order.get("payment_transaction_id"))
 	invoice.insert()
 
 	expected = _decimal(order["total_amount"]) - _decimal(order.get("shipping_amount"))
