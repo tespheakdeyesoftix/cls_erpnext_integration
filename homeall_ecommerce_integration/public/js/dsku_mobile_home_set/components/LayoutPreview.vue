@@ -33,11 +33,10 @@ function describe(block) {
 		if (key === "limit" && value) details.push(__("Up to {0}", [value]));
 		if (key === "presentation" && value) details.push(__(field.choices[value] || value));
 	}
-	const isHero = block.id === props.layout.heroId;
 	return {
 		id: block.id,
 		icon: ICONS[block.type] || "layout",
-		title: isHero ? __("Immersive hero") : (!titleHidden && block.titles.en) || label,
+		title: (!titleHidden && block.titles.en) || label,
 		detail: details.join(" · "),
 	};
 }

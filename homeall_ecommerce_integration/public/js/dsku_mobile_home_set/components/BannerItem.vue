@@ -1,37 +1,29 @@
 <script setup>
 import { computed, reactive, ref } from "vue";
 import AppIcon from "./AppIcon.vue";
-import { ASPECT_RATIOS, LINK_TYPES, TITLE_LANGUAGES } from "../data";
-import { imageStyle } from "../utils";
+import BannerArtwork from "./BannerArtwork.vue";
+import { ACTION_TYPES, OPEN_IN, TITLE_LANGUAGES } from "../data";
 
 // `item` belongs to the store's draft and is edited in place, like the rest of the form.
 const props = defineProps({
 	item: { type: Object, required: true },
 	index: { type: Number, required: true },
 	count: { type: Number, required: true },
-	aspect: { type: String, required: true },
-	color: { type: String, required: true },
+	// The banner's entry of BANNER_STYLES
+	template: { type: Object, required: true },
 	errors: { type: Object, required: true },
 	upload: { type: Function, required: true },
 });
 const emit = defineEmits(["move", "remove"]);
 
-const LINK_PLACEHOLDERS = {
-	Deeplink: "e.g. dsku://businesses",
-	Category: "e.g. new-arrivals",
-	Brand: "e.g. brand-slug",
-	Product: "e.g. SKU-10234",
-	Collection: "e.g. year-end-sale",
-	URL: "https://",
-};
 const IMAGES = [
 	{ key: "image_url", label: "Main image" },
 	{ key: "wide_image_url", label: "Wide image" },
 ];
-const FOCAL_AXES = [
-	{ key: "focal_x", label: "Horizontal" },
-	{ key: "focal_y", label: "Vertical" },
-];
+const LINK_PLACEHOLDERS = {
+	deeplink: "dsku://products?collection=featured",
+	web: "https://example.com/promotion",
+};
 
 // Collapsed by default to keep the list short; an item that was just added opens for editing.
 const open = ref(props.item.id.startsWith("bni-new-"));
@@ -40,10 +32,6 @@ const hasErrors = computed(() => Object.keys(props.errors).length > 0);
 
 const lang = ref("en");
 const loc = computed(() => props.item.localizations[lang.value]);
-const name = computed(
-	() => props.item.internalName || props.item.localizations.en.title || __("Untitled")
-);
-const ratio = computed(() => ASPECT_RATIOS.find((a) => a.value === props.aspect)?.ratio || "16 / 9");
 
 // Keyed by language and image, so an upload stays with the tab it was started from.
 const uploads = reactive({});
@@ -66,8 +54,22 @@ async function onFile(event, key) {
 	}
 }
 
-function onLinkTypeChange() {
-	if (props.item.linkType === "None") props.item.linkTarget = "";
+// Pixel size of each main image that has loaded, by URL.
+const sizes = reactive({});
+const shapeWarning = computed(() => {
+	const size = sizes[loc.value.image_url];
+	const { width, height } = props.template;
+	if (!size?.height || Math.abs(size.width / size.height / (width / height) - 1) <= 0.02) return "";
+	return __("This image is {0} × {1}. This style needs the proportions {2} × {3}.", [
+		size.width,
+		size.height,
+		width,
+		height,
+	]);
+});
+
+function onActionTypeChange() {
+	if (props.item.actionType === "none") props.item.actionUrl = "";
 }
 </script>
 
@@ -77,11 +79,11 @@ function onLinkTypeChange() {
 			<button type="button" class="dmh-item__toggle" :aria-expanded="open" :aria-controls="bodyId" @click="open = !open">
 				<AppIcon name="expand" :size="20" class="dmh-item__chevron" />
 				<span class="dmh-item__index">{{ index + 1 }}</span>
-				<span
-					class="dmh-item__thumb"
-					:style="imageStyle(item.localizations.en.image_url, item.localizations.en, color)"
-				></span>
-				<strong class="dmh-item__name">{{ name }}</strong>
+				<span class="dmh-item__thumb">
+					<img v-if="item.localizations.en.image_url" :src="item.localizations.en.image_url" alt="" />
+					<AppIcon v-else name="image" :size="16" />
+				</span>
+				<strong class="dmh-item__name">{{ item.internalName || __("Untitled") }}</strong>
 				<span v-if="hasErrors" class="dmh-status dmh-status--error">{{ __("Needs attention") }}</span>
 				<span v-if="!item.published" class="dmh-status dmh-status--draft">{{ __("Draft") }}</span>
 			</button>
@@ -105,21 +107,29 @@ function onLinkTypeChange() {
 					:key="l.code"
 					type="button"
 					:aria-pressed="lang === l.code"
-					:class="{ 'is-active': lang === l.code, 'has-error': l.code === 'en' && errors.title }"
+					:class="{ 'is-active': lang === l.code, 'has-error': errors[l.code] }"
 					@click="lang = l.code"
 				>
 					{{ __(l.label) }}<template v-if="l.code === 'en'"> *</template>
 				</button>
 			</div>
 
-			<div
-				class="dmh-item__image"
-				:style="[imageStyle(loc.image_url, loc, color), { aspectRatio: ratio, width: `min(100%, calc(320px * ${ratio}))` }]"
-			>
-				<AppIcon v-if="!loc.image_url" name="image" :size="40" />
+			<div class="dmh-item__image" :style="{ '--template-width': template.width }">
+				<BannerArtwork
+					:template="template"
+					:src="loc.image_url"
+					:ads="item.showAds && !!loc.image_url"
+					placeholder
+					@size="sizes[loc.image_url] = $event"
+				/>
+				<span v-if="errors[lang]" class="dmh-field__error">{{ errors[lang] }}</span>
+				<span v-else-if="shapeWarning" class="dmh-item__warning">{{ shapeWarning }}</span>
+				<span v-else-if="lang !== 'en' && !loc.image_url" class="dmh-field__help">
+					{{ __("Without an image, this language uses the English artwork.") }}
+				</span>
 			</div>
 			<div v-if="loc.wide_image_url" class="dmh-item__wide">
-				<span class="dmh-field__help">{{ __("Wide image") }}</span>
+				<span class="dmh-field__help">{{ __("Wide image, for tablets (600 or wider)") }}</span>
 				<img :src="loc.wide_image_url" alt="" />
 			</div>
 
@@ -150,67 +160,64 @@ function onLinkTypeChange() {
 				</div>
 			</div>
 
-			<div class="dmh-fields" :lang="lang">
-				<label class="dmh-field">
-					<span class="dmh-field__label">{{ __("Title") }}</span>
-					<input v-model="loc.title" class="dmh-input" :class="{ 'is-invalid': lang === 'en' && errors.title }" type="text" />
-					<span v-if="lang === 'en' && errors.title" class="dmh-field__error">{{ errors.title }}</span>
-				</label>
-				<label class="dmh-field">
-					<span class="dmh-field__label">{{ __("Call-to-action label") }}</span>
-					<input v-model="loc.cta_label" class="dmh-input" type="text" />
-				</label>
-				<label class="dmh-field">
-					<span class="dmh-field__label">{{ __("Subtitle") }}</span>
-					<textarea v-model="loc.subtitle" class="dmh-input dmh-input--area" rows="2"></textarea>
-				</label>
-				<label class="dmh-field">
-					<span class="dmh-field__label">{{ __("Accessibility text (optional)") }}</span>
-					<textarea v-model="loc.accessibility_text" class="dmh-input dmh-input--area" rows="2"></textarea>
-				</label>
-				<label v-for="axis in FOCAL_AXES" :key="axis.key" class="dmh-field">
-					<span class="dmh-field__label dmh-range__label">
-						{{ __("Focal point") }}: {{ __(axis.label) }}
-						<output>{{ Math.round(loc[axis.key] * 100) }}%</output>
-					</span>
-					<input v-model.number="loc[axis.key]" class="dmh-range" type="range" min="0" max="1" step="0.01" />
-				</label>
-			</div>
+			<label class="dmh-field">
+				<span class="dmh-field__label">{{ __("Accessibility text (optional)") }}</span>
+				<textarea v-model="loc.accessibility_text" class="dmh-input dmh-input--area" rows="2" maxlength="300" :lang="lang"></textarea>
+				<span class="dmh-field__help">{{ __("Read aloud by screen readers. Describe the offer in the image.") }}</span>
+			</label>
 
 			<div class="dmh-fields dmh-item__shared">
 				<label class="dmh-field dmh-field--full">
 					<span class="dmh-field__label">{{ __("Internal name (optional)") }}</span>
-					<input v-model="item.internalName" class="dmh-input" type="text" />
+					<input
+						v-model="item.internalName"
+						class="dmh-input"
+						:class="{ 'is-invalid': errors.internalName }"
+						type="text"
+						maxlength="160"
+					/>
+					<span v-if="errors.internalName" class="dmh-field__error">{{ errors.internalName }}</span>
 				</label>
 				<label class="dmh-field">
 					<span class="dmh-field__label">{{ __("Tap action") }}</span>
-					<select v-model="item.linkType" class="dmh-input" @change="onLinkTypeChange">
-						<option v-for="t in LINK_TYPES" :key="t" :value="t">{{ __(t) }}</option>
+					<select
+						v-model="item.actionType"
+						class="dmh-input"
+						:class="{ 'is-invalid': errors.actionType }"
+						@change="onActionTypeChange"
+					>
+						<option v-if="!item.actionType" value="" disabled>{{ __("Choose…") }}</option>
+						<option v-for="t in ACTION_TYPES" :key="t.value" :value="t.value">{{ __(t.label) }}</option>
+					</select>
+					<span v-if="!item.actionType" class="dmh-field__error">
+						{{ __("The old action “{0}” is no longer supported. Choose a new one.", [item.oldAction]) }}
+					</span>
+				</label>
+				<label v-if="item.actionType === 'web'" class="dmh-field">
+					<span class="dmh-field__label">{{ __("Opens in") }}</span>
+					<select v-model="item.openIn" class="dmh-input">
+						<option v-for="o in OPEN_IN" :key="o.value" :value="o.value">{{ __(o.label) }}</option>
 					</select>
 				</label>
-				<label class="dmh-field">
-					<span class="dmh-field__label">{{ __("Link target") }}</span>
+				<label v-if="LINK_PLACEHOLDERS[item.actionType]" class="dmh-field dmh-field--full">
+					<span class="dmh-field__label">{{ __("Link") }} <em>*</em></span>
 					<input
-						v-model="item.linkTarget"
+						v-model="item.actionUrl"
 						class="dmh-input"
-						:class="{ 'is-invalid': errors.linkTarget }"
+						:class="{ 'is-invalid': errors.actionUrl }"
 						type="text"
-						:disabled="item.linkType === 'None'"
-						:placeholder="LINK_PLACEHOLDERS[item.linkType] || ''"
+						:placeholder="LINK_PLACEHOLDERS[item.actionType]"
 					/>
-					<span v-if="errors.linkTarget" class="dmh-field__error">{{ errors.linkTarget }}</span>
+					<span v-if="errors.actionUrl" class="dmh-field__error">{{ errors.actionUrl }}</span>
 				</label>
-				<div class="dmh-field">
-					<button type="button" role="switch" class="dmh-switch" :aria-checked="item.showTitle" @click="item.showTitle = !item.showTitle">
-						<span class="dmh-switch__track"><span class="dmh-switch__thumb"></span></span>
-						{{ __("Show banner title in app") }}
-					</button>
-					<span class="dmh-field__help">{{ __("Turn this off to keep the title for administration while hiding it from customers.") }}</span>
-				</div>
-				<div class="dmh-field">
+				<div class="dmh-field dmh-field--full dmh-toggles">
 					<button type="button" role="switch" class="dmh-switch" :aria-checked="item.published" @click="item.published = !item.published">
 						<span class="dmh-switch__track"><span class="dmh-switch__thumb"></span></span>
 						{{ __("Publish this item") }}
+					</button>
+					<button type="button" role="switch" class="dmh-switch" :aria-checked="item.showAds" @click="item.showAds = !item.showAds">
+						<span class="dmh-switch__track"><span class="dmh-switch__thumb"></span></span>
+						{{ __("Show Ads badge") }}
 					</button>
 				</div>
 			</div>
@@ -249,11 +256,22 @@ function onLinkTypeChange() {
 }
 
 .dmh-item__thumb {
+	display: inline-flex;
 	flex-shrink: 0;
-	width: 44px;
-	height: 26px;
-	background-size: cover;
+	align-items: center;
+	justify-content: center;
+	width: 52px;
+	height: 28px;
+	overflow: hidden;
+	color: #9ca3af;
+	background: #e9eaec;
 	border-radius: 4px;
+}
+
+.dmh-item__thumb img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
 }
 
 .dmh-item.is-unpublished .dmh-item__thumb {
@@ -314,17 +332,25 @@ function onLinkTypeChange() {
 	outline-offset: -2px;
 }
 
+/* --template-width: the artwork's width on the 390-wide reference screen. */
 .dmh-item__image {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	color: rgba(255, 255, 255, 0.9);
-	background-size: cover;
-	border-radius: 6px;
+	display: grid;
+	gap: 6px;
+	width: min(100%, calc(var(--template-width) * 1px));
+	container-type: inline-size;
 }
 
-.dmh-item.is-unpublished .dmh-item__image {
-	opacity: 0.5;
+.dmh-item__image .dmh-art {
+	--u: calc(100cqw / var(--template-width));
+}
+
+.dmh-item.is-unpublished .dmh-item__image .dmh-art {
+	opacity: 0.6;
+}
+
+.dmh-item__warning {
+	font-size: 12px;
+	color: #b45309;
 }
 
 .dmh-item__wide {
@@ -381,21 +407,6 @@ function onLinkTypeChange() {
 	min-height: 60px;
 	padding: 8px 10px;
 	resize: vertical;
-}
-
-.dmh-range__label {
-	display: flex;
-	gap: 6px;
-}
-
-.dmh-range__label output {
-	margin-left: auto;
-	color: var(--dmh-muted);
-}
-
-.dmh-range {
-	width: 100%;
-	accent-color: var(--dmh-primary);
 }
 
 .dmh-item__shared {

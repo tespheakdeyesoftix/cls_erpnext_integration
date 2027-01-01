@@ -83,7 +83,11 @@ const tileStyle = computed(() => {
 			</div>
 		</header>
 
-		<div class="dmh-shortcut-preview__surface" :style="{ padding: px(style.containerPadding, 12) }" :lang="lang">
+		<div
+			class="dmh-shortcut-preview__surface"
+			:style="{ padding: px(style.containerPadding, 12), background: shortcut.backgroundColor || undefined }"
+			:lang="lang"
+		>
 			<strong v-if="shortcut.showTitle && title" class="dmh-shortcut-preview__title">{{ title }}</strong>
 
 			<p v-if="!tiles.length" class="dmh-shortcut-preview__empty">{{ __("No published items") }}</p>

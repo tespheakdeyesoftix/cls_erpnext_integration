@@ -15,6 +15,12 @@ const emit = defineEmits(["back"]);
 
 const SELECTS = [
 	{ key: "presentation", column: "presentation", label: "Presentation" },
+	{
+		key: "displayStyle",
+		column: "style",
+		label: "Style",
+		help: "The preview does not show the style or border. Check them in the app.",
+	},
 ];
 const NUMBERS = [
 	{ key: "tileWidth", label: "Tile width" },
@@ -98,6 +104,15 @@ function choices({ key, column }) {
 						<select v-model="draft[select.key]" class="dmh-input">
 							<option v-for="(label, value) in choices(select)" :key="value" :value="value">{{ __(label) }}</option>
 						</select>
+						<span v-if="select.help" class="dmh-field__help">{{ __(select.help) }}</span>
+					</label>
+
+					<label v-if="'backgroundColor' in saved" class="dmh-field">
+						<span class="dmh-field__label">{{ __("Background colour") }}</span>
+						<span class="dmh-color">
+							<input v-model="draft.backgroundColor" type="color" />
+							<code>{{ draft.backgroundColor || __("Not set") }}</code>
+						</span>
 					</label>
 
 					<label class="dmh-field">
@@ -129,6 +144,17 @@ function choices({ key, column }) {
 						<button type="button" role="switch" class="dmh-switch" :aria-checked="draft.showTitle" @click="draft.showTitle = !draft.showTitle">
 							<span class="dmh-switch__track"><span class="dmh-switch__thumb"></span></span>
 							{{ __("Show display title in app") }}
+						</button>
+						<button
+							v-if="'showBorder' in saved"
+							type="button"
+							role="switch"
+							class="dmh-switch"
+							:aria-checked="draft.showBorder"
+							@click="draft.showBorder = !draft.showBorder"
+						>
+							<span class="dmh-switch__track"><span class="dmh-switch__thumb"></span></span>
+							{{ __("Show border") }}
 						</button>
 					</div>
 				</div>

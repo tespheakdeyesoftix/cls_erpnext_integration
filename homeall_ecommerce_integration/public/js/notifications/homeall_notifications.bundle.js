@@ -24,7 +24,8 @@ async function start() {
 	const seen = new Set();
 
 	function promptUntilEnabled() {
-		if (config?.enabled && config.push_enabled && !busy && !dialogVisible && mayPrompt({ enabled: active() })) preferences();
+		if (!config?.enabled || !config.push_enabled || busy || dialogVisible) return;
+		if (mayPrompt({ enabled: active(), developerMode: frappe.boot?.developer_mode })) preferences();
 	}
 	async function enable() {
 		if (busy) return;

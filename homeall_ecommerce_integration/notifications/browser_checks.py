@@ -119,6 +119,10 @@ def main():
 			load()
 			expect(page.locator(".dialog")).to_have_count(1)  # Older saved snoozes are ignored.
 			page.evaluate("localStorage.clear()")
+			load("frappe.boot.developer_mode=1;")
+			page.wait_for_function("Object.keys(routeHandlers).length>0")
+			page.evaluate("Object.values(routeHandlers).forEach(fn=>fn())")
+			expect(page.locator(".dialog")).to_have_count(0)  # Developer sites never ask.
 			load("Notification.permission='denied';")
 			expect(page.locator(".dialog")).to_have_count(1)
 			expect(page.get_by_text("Notifications are blocked.", exact=False)).to_be_visible()

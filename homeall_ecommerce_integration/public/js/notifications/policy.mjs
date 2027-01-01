@@ -28,7 +28,9 @@ export function destination(value, origin) {
 	} catch { return null; }
 }
 
-export function mayPrompt({ enabled }) {
+export function mayPrompt({ enabled, developerMode }) {
+	// Developer sites are usually served over HTTP, where push cannot work.
+	if (developerMode) return false;
 	// Unsupported/blocked browsers still get the setup instructions in the modal.
 	// Permission is only requested after the user presses Enable.
 	return !enabled;

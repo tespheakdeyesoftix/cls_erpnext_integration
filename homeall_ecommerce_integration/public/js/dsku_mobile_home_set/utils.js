@@ -27,14 +27,3 @@ export function byTitle(a, b) {
 export function clone(value) {
 	return JSON.parse(JSON.stringify(value));
 }
-
-// Background style of a banner image, cropped around its focal point.
-export function imageStyle(url, loc, color) {
-	if (!url) return { background: color };
-	const safe = url.replace(/["\\\s]/g, encodeURIComponent);
-	return {
-		backgroundImage: `url("${safe}")`,
-		backgroundColor: color,
-		backgroundPosition: `${loc.focal_x * 100}% ${loc.focal_y * 100}%`,
-	};
-}

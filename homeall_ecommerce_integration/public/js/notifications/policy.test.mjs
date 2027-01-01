@@ -24,6 +24,8 @@ test('every unsubscribed visit prompts, including blocked permission and legacy 
 		assert.equal(mayPrompt({ enabled: false, ...change }), true);
 	}
 	assert.equal(mayPrompt({ enabled: true }), false);
+	assert.equal(mayPrompt({ enabled: false, developerMode: 1 }), false);
+	assert.equal(mayPrompt({ enabled: false, developerMode: 0 }), true);
 });
 test('push display ignores remote copy, rejects expired and mismatched events', () => {
 	const data = { event_id: id, type: 'order_created', title: '<script>', expires_at: '100',

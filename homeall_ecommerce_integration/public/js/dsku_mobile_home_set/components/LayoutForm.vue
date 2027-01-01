@@ -3,7 +3,6 @@ import { computed, ref } from "vue";
 import AppIcon from "./AppIcon.vue";
 import LayoutAssignments from "./LayoutAssignments.vue";
 import LayoutBlock from "./LayoutBlock.vue";
-import LayoutHero from "./LayoutHero.vue";
 import LayoutPreview from "./LayoutPreview.vue";
 import SectionNav from "./SectionNav.vue";
 import { formatDateTime } from "../utils";
@@ -27,9 +26,7 @@ const saved = computed(() => props.store.saved.value);
 const errors = computed(() => props.store.errors.value);
 const blockTypes = computed(() => props.store.blockTypes.value);
 const references = computed(() => props.store.references.value);
-const hero = computed(() => props.store.hero.value);
-const bodyBlocks = computed(() => props.store.bodyBlocks.value);
-const maxBodyBlocks = computed(() => props.store.maxBodyBlocks.value);
+const maxBlocks = computed(() => props.store.maxBlocks.value);
 const newType = ref(Object.keys(blockTypes.value)[0]);
 
 const publishHint = computed(() => {
@@ -103,19 +100,11 @@ function confirmPublish() {
 						</div>
 					</section>
 
-					<LayoutHero
-						v-if="hero"
-						:block="hero"
-						:banners="references.banners || []"
-						:styles="store.heroStyles.value"
-						:error="errors.blocks[hero.id]?.banner_name"
-					/>
-
 					<section class="dmh-panel">
 						<header class="dmh-panel__head">
 							<div>
 								<h3>{{ __("Blocks") }}</h3>
-								<p>{{ __("{0}/{1} body blocks · in this order", [bodyBlocks.length, maxBodyBlocks]) }}</p>
+								<p>{{ __("{0}/{1} blocks · in this order", [draft.blocks.length, maxBlocks]) }}</p>
 							</div>
 							<div class="dmh-layout__add">
 								<select v-model="newType" class="dmh-input" :aria-label="__('Block type')">
@@ -124,7 +113,7 @@ function confirmPublish() {
 								<button
 									type="button"
 									class="dmh-btn dmh-btn--outline dmh-btn--sm"
-									:disabled="bodyBlocks.length >= maxBodyBlocks"
+									:disabled="draft.blocks.length >= maxBlocks"
 									@click="store.addBlock(newType)"
 								>
 									<AppIcon name="add" :size="16" />
@@ -133,17 +122,17 @@ function confirmPublish() {
 							</div>
 						</header>
 
-						<p v-if="!bodyBlocks.length" class="dmh-items-empty">
+						<p v-if="!draft.blocks.length" class="dmh-items-empty">
 							{{ __("No blocks yet. Add one to show it in the app.") }}
 						</p>
 
 						<ol v-else class="dmh-items">
 							<LayoutBlock
-								v-for="(block, index) in bodyBlocks"
+								v-for="(block, index) in draft.blocks"
 								:key="block.id"
 								:block="block"
 								:index="index"
-								:count="bodyBlocks.length"
+								:count="draft.blocks.length"
 								:definition="blockTypes[block.type]"
 								:references="references"
 								:errors="errors.blocks[block.id] || {}"

@@ -17,6 +17,12 @@ from homeall_ecommerce_integration.homeall_ecommerce_integration.page.dsku_mobil
 
 SHORTCUT_OPTIONS = {
     "presentation": {"scroll": "Scroll", "carousel": "Carousel"},
+    "style": {
+        "soft_tiles": "Soft tiles",
+        "brand_circle": "Brand circles",
+        "spotlight": "Spotlight",
+        "compact_row": "Compact rows",
+    },
 }
 
 
@@ -25,6 +31,7 @@ TITLE_FONT_SIZE = 13
 
 OPTION_COLUMNS = {
     "presentation": "presentation",
+    "displayStyle": "style",
 }
 NUMBER_COLUMNS = {
     "tileWidth": "tile_width",
@@ -32,6 +39,7 @@ NUMBER_COLUMNS = {
     "rowCount": "row_count",
     "columnCount": "column_count",
 }
+COLOR_COLUMNS = {"backgroundColor": "background_color"}
 DATE_COLUMNS = {"startDate": "starts_at", "endDate": "ends_at"}
 
 # Item localization keys the page edits; the others (accessibility_text) are kept as stored.
@@ -59,7 +67,12 @@ def map_shortcut(row: dict) -> dict:
         "title": row.get("label") or "",
         "titles": _json(row.get("titles"), {}) or {},
         "showTitle": bool(row.get("show_title")),
-        **{key: row[column] for key, column in {**OPTION_COLUMNS, **NUMBER_COLUMNS}.items() if column in row},
+        **({"showBorder": bool(row["show_border"])} if "show_border" in row else {}),
+        **{
+            key: row[column]
+            for key, column in {**OPTION_COLUMNS, **NUMBER_COLUMNS, **COLOR_COLUMNS}.items()
+            if column in row
+        },
         **{key: _date(row.get(column)) for key, column in DATE_COLUMNS.items()},
         "published": bool(row.get("is_publish")),
         "fontSize": row.get("title_font_size"),
@@ -165,9 +178,19 @@ def build_shortcut_update(row: dict, changes: dict) -> dict:
                 frappe.throw(_("{0}: use a whole number of 1 or more").format(column))
             update[column] = value
 
+    for key, column in COLOR_COLUMNS.items():
+        if key in changes and column in row:
+            color = str(changes[key] or "").strip()
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                frappe.throw(_("Background colour must look like #14304a"))
+            update[column] = color
+
     for key, column in (("showTitle", "show_title"), ("published", "is_publish")):
         if key in changes:
             update[column] = bool(changes[key])
+
+    if "showBorder" in changes and "show_border" in row:
+        update["show_border"] = bool(changes["showBorder"])
 
     if DATE_COLUMNS.keys() & changes.keys():
         for key, column in DATE_COLUMNS.items():

@@ -1,67 +1,74 @@
 <script setup>
 import { computed, onUnmounted, ref, watch } from "vue";
 import AppIcon from "./AppIcon.vue";
-import { ASPECT_RATIOS } from "../data";
-import { imageStyle } from "../utils";
+import BannerArtwork from "./BannerArtwork.vue";
+import { TITLE_LANGUAGES } from "../data";
 
+// `banner` is the unsaved draft, so every edit shows here at once.
 const props = defineProps({
 	banner: { type: Object, required: true },
+	// The banner's entry of BANNER_STYLES
+	template: { type: Object, required: true },
 });
 
-const slides = computed(() => props.banner.items.filter((item) => item.published));
-const ratio = computed(
-	() => ASPECT_RATIOS.find((a) => a.value === props.banner.aspect)?.ratio || "16 / 9"
-);
-const isCarousel = computed(() => props.banner.display === "Carousel");
-const isCards = computed(() => props.banner.display === "Horizontal Cards");
-const visible = computed(() => (props.banner.display === "Single" ? slides.value.slice(0, 1) : slides.value));
+const lang = ref("en");
+const title = computed(() => props.banner.titles[lang.value] || props.banner.titles.en);
+
+// Like the app, a language without its own artwork shows the English one.
+const pages = computed(() => {
+	const artworks = props.banner.items
+		.filter((item) => item.published)
+		.map((item) => ({
+			id: item.id,
+			ads: item.showAds,
+			src: item.localizations[lang.value].image_url || item.localizations.en.image_url,
+		}));
+	const out = [];
+	const { perPage } = props.template;
+	for (let i = 0; i < artworks.length; i += perPage) out.push(artworks.slice(i, i + perPage));
+	return out;
+});
 
 const current = ref(0);
-let timer = null;
+const last = computed(() => pages.value.length - 1);
+const canGo = (delta) => props.banner.loop || (current.value + delta >= 0 && current.value + delta <= last.value);
 
 function go(delta) {
-	const n = slides.value.length;
-	if (n) current.value = (current.value + delta + n) % n;
+	const n = pages.value.length;
+	if (n && canGo(delta)) current.value = (current.value + delta + n) % n;
 }
 
-function restartTimer() {
-	clearInterval(timer);
-	timer = null;
-	if (isCarousel.value && props.banner.autoplay && slides.value.length > 1) {
-		const seconds = Math.min(Math.max(Number(props.banner.interval) || 5, 2), 30);
-		timer = setInterval(() => go(1), seconds * 1000);
-	}
-}
-
+let timer = null;
 watch(
-	() => [props.banner.display, props.banner.autoplay, props.banner.interval, slides.value.length],
-	() => {
-		if (current.value >= slides.value.length) current.value = 0;
-		restartTimer();
+	() => [props.banner.autoplay, props.banner.interval, pages.value.length],
+	([autoplay, interval, count]) => {
+		if (current.value >= count) current.value = 0;
+		clearInterval(timer);
+		// An interval being typed can be empty or invalid for a moment.
+		if (autoplay && count > 1 && interval >= 3) timer = setInterval(() => go(1), interval * 1000);
 	},
 	{ immediate: true }
 );
-
 onUnmounted(() => clearInterval(timer));
-
-// The phone shows the English content.
-function slideStyle(item) {
-	const loc = item.localizations.en;
-	return imageStyle(loc.image_url, loc, props.banner.backgroundColor);
-}
-
-function slideText(item) {
-	const { title, subtitle, cta_label } = item.localizations.en;
-	const text = { title: item.showTitle ? title : "", subtitle, cta: cta_label };
-	return text.title || text.subtitle || text.cta ? text : null;
-}
 </script>
 
 <template>
 	<div class="dmh-preview">
 		<div class="dmh-preview__head">
 			<span>{{ __("Preview") }}</span>
-			<span class="dmh-preview__hint">{{ __("Published items only") }}</span>
+			<div class="dmh-preview__langs" role="group" :aria-label="__('Preview language')">
+				<button
+					v-for="l in TITLE_LANGUAGES"
+					:key="l.code"
+					type="button"
+					:aria-label="__(l.label)"
+					:aria-pressed="lang === l.code"
+					:class="{ 'is-active': lang === l.code }"
+					@click="lang = l.code"
+				>
+					{{ l.code.toUpperCase() }}
+				</button>
+			</div>
 		</div>
 
 		<div class="dmh-phone">
@@ -73,57 +80,37 @@ function slideText(item) {
 				<span>{{ __("Search products") }}</span>
 			</div>
 
-			<strong v-if="banner.showTitle && banner.titles.en" class="dmh-phone__title">{{ banner.titles.en }}</strong>
+			<strong v-if="banner.showTitle && title" class="dmh-phone__title" :lang="lang">{{ title }}</strong>
 
-			<div v-if="!visible.length" class="dmh-preview__empty" :style="{ aspectRatio: ratio }">
-				{{ __("No published banners") }}
-			</div>
-
-			<!-- Carousel: one slide at a time -->
-			<div v-else-if="isCarousel" class="dmh-carousel">
-				<div class="dmh-carousel__track" :style="{ transform: `translateX(-${current * 100}%)` }">
-					<div
-						v-for="item in visible"
-						:key="item.id"
-						class="dmh-slide"
-						:style="[slideStyle(item), { aspectRatio: ratio }]"
-					>
-						<div v-if="slideText(item)" class="dmh-slide__text">
-							<strong v-if="slideText(item).title">{{ slideText(item).title }}</strong>
-							<span v-if="slideText(item).subtitle">{{ slideText(item).subtitle }}</span>
-							<em v-if="slideText(item).cta">{{ slideText(item).cta }}</em>
+			<p v-if="!pages.length" class="dmh-preview__empty">{{ __("No published items") }}</p>
+			<div v-else class="dmh-carousel">
+				<div class="dmh-carousel__window">
+					<div class="dmh-carousel__track" :style="{ transform: `translateX(-${current * 100}%)` }">
+						<div v-for="(page, i) in pages" :key="i" class="dmh-carousel__page">
+							<BannerArtwork
+								v-for="art in page"
+								:key="art.id"
+								:template="template"
+								:src="art.src"
+								:ads="art.ads"
+								placeholder
+							/>
 						</div>
 					</div>
+					<template v-if="pages.length > 1">
+						<button type="button" class="dmh-carousel__nav is-prev" :disabled="!canGo(-1)" :aria-label="__('Previous')" @click="go(-1)">‹</button>
+						<button type="button" class="dmh-carousel__nav is-next" :disabled="!canGo(1)" :aria-label="__('Next')" @click="go(1)">›</button>
+					</template>
 				</div>
-				<template v-if="visible.length > 1">
-					<button type="button" class="dmh-carousel__nav is-prev" :aria-label="__('Previous')" @click="go(-1)">‹</button>
-					<button type="button" class="dmh-carousel__nav is-next" :aria-label="__('Next')" @click="go(1)">›</button>
-				</template>
-				<div v-if="banner.showIndicators && visible.length > 1" class="dmh-carousel__dots">
+				<div v-if="banner.showIndicators && pages.length > 1" class="dmh-carousel__dots">
 					<button
-						v-for="(item, i) in visible"
-						:key="item.id"
+						v-for="(page, i) in pages"
+						:key="i"
 						type="button"
 						:class="{ 'is-active': i === current }"
-						:aria-label="__('Go to slide {0}', [i + 1])"
+						:aria-label="__('Go to page {0}', [i + 1])"
 						@click="current = i"
 					></button>
-				</div>
-			</div>
-
-			<!-- Horizontal cards / single -->
-			<div v-else class="dmh-strip" :class="{ 'is-cards': isCards }">
-				<div
-					v-for="item in visible"
-					:key="item.id"
-					class="dmh-slide"
-					:style="[slideStyle(item), { aspectRatio: ratio }]"
-				>
-					<div v-if="slideText(item)" class="dmh-slide__text">
-						<strong v-if="slideText(item).title">{{ slideText(item).title }}</strong>
-						<span v-if="slideText(item).subtitle">{{ slideText(item).subtitle }}</span>
-						<em v-if="slideText(item).cta">{{ slideText(item).cta }}</em>
-					</div>
 				</div>
 			</div>
 
@@ -131,6 +118,8 @@ function slideText(item) {
 				<span v-for="n in 8" :key="n"></span>
 			</div>
 		</div>
+
+		<p class="dmh-preview__hint">{{ __("Shows published items only. The schedule is not applied here.") }}</p>
 	</div>
 </template>
 
@@ -142,13 +131,14 @@ function slideText(item) {
 
 .dmh-preview__head {
 	display: flex;
-	align-items: baseline;
+	align-items: center;
 	justify-content: space-between;
 	font-size: 13px;
 	font-weight: 600;
 }
 
 .dmh-preview__hint {
+	margin: 0;
 	font-size: 12px;
 	font-weight: 400;
 	color: var(--dmh-muted);
@@ -196,60 +186,50 @@ function slideText(item) {
 }
 
 .dmh-preview__empty {
-	display: grid;
-	place-items: center;
+	margin: 0;
+	padding: 18px 8px;
 	font-size: 12px;
 	color: var(--dmh-muted);
+	text-align: center;
 	border: 1px dashed #cfd3d8;
 	border-radius: 10px;
 }
 
-.dmh-slide {
-	position: relative;
+.dmh-preview__langs {
 	display: flex;
-	align-items: flex-end;
-	flex: 0 0 100%;
-	overflow: hidden;
-	color: #fff;
-	background-position: center;
-	background-size: cover;
-	border-radius: 10px;
-}
-
-.dmh-slide__text {
-	display: grid;
 	gap: 2px;
-	width: 100%;
-	padding: 10px 12px;
-	background: linear-gradient(transparent, rgba(0, 0, 0, 0.45));
 }
 
-.dmh-slide__text strong {
-	font-size: 13px;
-	line-height: 1.25;
-}
-
-.dmh-slide__text span {
-	font-size: 11px;
-	opacity: 0.9;
-}
-
-.dmh-slide__text em {
-	justify-self: start;
-	margin-top: 4px;
-	padding: 3px 9px;
-	font-size: 10.5px;
-	font-style: normal;
+.dmh-preview__langs button {
+	height: 26px;
+	padding: 0 8px;
+	font-size: 11.5px;
 	font-weight: 600;
-	color: #1f2328;
-	background: #fff;
-	border-radius: 10px;
+	color: var(--dmh-muted);
+	background: transparent;
+	border: 0;
+	border-radius: 6px;
+	cursor: pointer;
 }
 
+.dmh-preview__langs button.is-active {
+	color: var(--dmh-primary);
+	background: var(--dmh-primary-soft);
+}
+
+.dmh-preview__langs button:focus-visible {
+	outline: 2px solid var(--dmh-primary);
+}
+
+/* Reaches the edges of the phone screen: some styles are full width. */
 .dmh-carousel {
-	position: relative;
+	margin: 0 -12px;
 	overflow: hidden;
-	border-radius: 10px;
+	container-type: inline-size;
+}
+
+.dmh-carousel__window {
+	position: relative;
 }
 
 .dmh-carousel__track {
@@ -273,6 +253,11 @@ function slideText(item) {
 	cursor: pointer;
 }
 
+.dmh-carousel__nav:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+
 .dmh-carousel__nav.is-prev {
 	left: 6px;
 }
@@ -282,18 +267,17 @@ function slideText(item) {
 }
 
 .dmh-carousel__dots {
-	position: absolute;
-	top: 8px;
-	right: 10px;
 	display: flex;
+	justify-content: center;
 	gap: 4px;
+	margin-top: 8px;
 }
 
 .dmh-carousel__dots button {
 	width: 6px;
 	height: 6px;
 	padding: 0;
-	background: rgba(255, 255, 255, 0.5);
+	background: #c3c9ce;
 	border: 0;
 	border-radius: 3px;
 	cursor: pointer;
@@ -302,18 +286,16 @@ function slideText(item) {
 
 .dmh-carousel__dots button.is-active {
 	width: 14px;
-	background: #fff;
+	background: var(--dmh-primary);
 }
 
-.dmh-strip {
+.dmh-carousel__page {
+	--u: calc(100cqw / 390);
+
 	display: flex;
-	gap: 8px;
-	overflow-x: auto;
-	scrollbar-width: none;
-}
-
-.dmh-strip.is-cards .dmh-slide {
-	flex-basis: 82%;
+	flex: 0 0 100%;
+	justify-content: center;
+	gap: calc(10 * var(--u));
 }
 
 .dmh-phone__placeholder {

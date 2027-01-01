@@ -24,6 +24,9 @@ ROW = {
 	"label": "Brands",
 	"display_style": "icon",
 	"presentation": "scroll",
+	"style": "soft_tiles",
+	"background_color": "#EEF2F7",
+	"show_border": False,
 	"tile_width": 200,
 	"tile_height": 131,
 	"row_count": 2,
@@ -67,6 +70,9 @@ class TestShortcuts(UnitTestCase):
 			"titles": {"en": "Promo", "km": "ខ្មែរ"},
 			"showTitle": False,
 			"presentation": "carousel",
+			"displayStyle": "brand_circle",
+			"backgroundColor": "#1d5B15",
+			"showBorder": True,
 			"tileWidth": 80,
 			"tileHeight": 104,
 			"rowCount": 1,
@@ -83,8 +89,21 @@ class TestShortcuts(UnitTestCase):
 				self.assertNotEqual(before[key], value)
 				self.assertEqual(result[key], value)
 
+	def test_every_style_is_accepted(self):
+		for style in ("soft_tiles", "brand_circle", "spotlight", "compact_row"):
+			with self.subTest(style=style):
+				self.assertEqual(self.save({"displayStyle": style})[1]["style"], style)
+
 	def test_deleted_columns_do_not_break_load_or_save(self):
-		deleted = {"presentation", "tile_width", "row_count", "title_font_size"}
+		deleted = {
+			"presentation",
+			"style",
+			"background_color",
+			"show_border",
+			"tile_width",
+			"row_count",
+			"title_font_size",
+		}
 		row = {column: value for column, value in ROW.items() if column not in deleted}
 		with patch.object(frappe, "only_for"), patch.object(page, "init_supabase") as client:
 			select = client.return_value.table.return_value.select
@@ -94,12 +113,16 @@ class TestShortcuts(UnitTestCase):
 		select.assert_called_once_with("*")
 		shortcut = result["shortcuts"][0]
 		self.assertEqual((shortcut["name"], shortcut["tileHeight"]), (ROW["name"], ROW["tile_height"]))
-		self.assertFalse({"presentation", "tileWidth", "rowCount"} & shortcut.keys())
+		hidden = {"presentation", "displayStyle", "backgroundColor", "showBorder", "tileWidth", "rowCount"}
+		self.assertFalse(hidden & shortcut.keys())
 		# A page opened before the columns were deleted can still send them.
 		old_page = {
 			"contentStyle": "icon_only",
 			"contentLayout": "vertical",
 			"presentation": "carousel",
+			"displayStyle": "spotlight",
+			"backgroundColor": "#1D5B15",
+			"showBorder": True,
 			"tileWidth": 80,
 		}
 		self.assertIsNone(self.save(old_page, row=row)[1])
@@ -131,6 +154,10 @@ class TestShortcuts(UnitTestCase):
 			{"name": " "},
 			{"title": ""},
 			{"presentation": "x"},
+			{"displayStyle": "x"},
+			{"backgroundColor": "red"},
+			{"backgroundColor": "#FFF"},
+			{"backgroundColor": ""},
 			{"tileWidth": 0},
 			{"tileHeight": ""},
 			{"rowCount": 1.5},

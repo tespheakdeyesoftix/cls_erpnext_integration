@@ -33,8 +33,7 @@ KEEP = [{"id": block["id"]} for block in BLOCKS]
 
 
 class FakeSupabase:
-	"""Holds one layout row; every banner and shortcut named `home.*` exists. `home.cards` has a style that
-	does not work as a hero."""
+	"""Holds one layout row; every banner and shortcut named `home.*` exists."""
 
 	def __init__(self, row, lose_race=False):
 		self.row, self.lose_race, self.written = deepcopy(row), lose_race, None
@@ -45,8 +44,7 @@ class FakeSupabase:
 
 			def by_name(_column, value):
 				query = MagicMock()
-				style = "horizontal_cards" if value == "home.cards" else "carousel"
-				found = [{"name": value, "layout_template": style}] if value.startswith("home.") else []
+				found = [{"name": value}] if value.startswith("home.") else []
 				query.limit.return_value.execute.return_value.data = found
 				return query
 
@@ -106,32 +104,29 @@ class TestLayouts(UnitTestCase):
 		self.assertEqual(blocks, [BANNER, {**UNKNOWN, "enabled": False}, FLASH])
 		self.assertEqual(self.save_blocks([KEEP[0], KEEP[2]]), [BANNER, UNKNOWN])
 
-	def test_hero_stays_first(self):
-		self.assertEqual(page.map_layout(ROW)["heroId"], "b-1")
-		self.assertIsNone(page.map_layout({**ROW, "draft_blocks": [FLASH, BANNER]})["heroId"])
-		for blocks in ([], KEEP[1:], [KEEP[1], KEEP[0], KEEP[2]]):
-			with self.subTest(blocks=blocks), self.assertRaises(frappe.ValidationError):
-				self.save({"blocks": blocks})
-
-	def test_hero_needs_a_fitting_banner(self):
-		def change(name):
-			return {"id": "b-1", "settings": {"banner_name": name}}
-
-		blocks = self.save_blocks([change("home.new"), *KEEP[1:]])
+	def test_a_banner_can_be_in_any_position(self):
+		self.assertEqual(self.save_blocks([KEEP[1], KEEP[0], KEEP[2]]), [FLASH, BANNER, UNKNOWN])
+		self.assertEqual(self.save_blocks(KEEP[1:]), [FLASH, UNKNOWN])
+		blocks = self.save_blocks([{"id": "b-1", "settings": {"banner_name": "home.new"}}, *KEEP[1:]])
 		self.assertEqual(blocks[0]["settings"], {"banner_name": "home.new"})
-		with self.assertRaises(frappe.ValidationError):
-			self.save({"blocks": [change("home.cards"), *KEEP[1:]]})
-		# Any style works in the body.
-		new = {"id": "blk-new-1", "type": "banner", "settings": {"banner_name": "home.cards"}}
-		self.assertEqual(len(self.save_blocks([*KEEP, new])), 4)
 
-	def test_body_block_limit(self):
+	def test_loading_does_not_ask_for_removed_banner_columns(self):
+		client = MagicMock()
+		client.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = [
+			ROW
+		]
+		with patch.object(frappe, "only_for"), patch.object(page, "init_supabase", return_value=client):
+			page.get_layout()
+		selected = {call.args[0] for call in client.table.return_value.select.call_args_list}
+		self.assertEqual(selected, {"*", "name, label"})
+
+	def test_block_limit(self):
 		def with_new(count):
 			return [*KEEP, *({"id": f"blk-new-{i}", "type": "brands"} for i in range(count))]
 
-		self.assertEqual(len(self.save_blocks(with_new(28))), 31)  # the hero and 30 body blocks
+		self.assertEqual(len(self.save_blocks(with_new(27))), 30)
 		with self.assertRaises(frappe.ValidationError):
-			self.save({"blocks": with_new(29)})
+			self.save({"blocks": with_new(28)})
 
 	def test_edit_keeps_everything_else(self):
 		change = {

@@ -161,6 +161,15 @@ class TestResolveUom(InvoiceTestCase):
 
 
 class TestCreateDraftInvoice(InvoiceTestCase):
+	def setUp(self):
+		super().setUp()
+		self.unit = SimpleNamespace(
+			business_line="E-Commerce",
+			cost_center=[SimpleNamespace(cost_center="Sales - H"), SimpleNamespace(cost_center="Other - H")],
+			branch=[SimpleNamespace(branch="Siem Reap"), SimpleNamespace(branch="Phnom Penh")],
+		)
+		self.frappe.get_cached_doc.return_value = self.unit
+
 	def create(self, order, grand_total=16, khr_rate=4000, payment_account="ABA - H"):
 		client = MagicMock()
 		query = client.table.return_value.select.return_value.eq.return_value.limit.return_value
@@ -196,6 +205,30 @@ class TestCreateDraftInvoice(InvoiceTestCase):
 		self.assertEqual(self.invoice.taxes, [])
 		self.assertIsNone(self.invoice.taxes_and_charges)
 		self.frappe.db.commit.assert_not_called()
+
+	def test_business_unit_and_its_dimensions_are_set_on_the_invoice_and_every_row(self):
+		self.create(make_order())
+		expected = {
+			"business_unit": "Homeall Market", "business_line": "E-Commerce",
+			"cost_center": "Sales - H", "branch": "Siem Reap",
+		}
+		self.frappe.get_cached_doc.assert_called_once_with("Business Unit", "Homeall Market")
+		for values in (self.invoice.values, *self.invoice.items):
+			self.assertEqual({field: values.get(field) for field in expected}, expected)
+
+	def test_empty_dimensions_are_left_to_the_erpnext_defaults(self):
+		self.unit.cost_center, self.unit.branch = [], []
+		self.create(make_order())
+		for values in (self.invoice.values, *self.invoice.items):
+			self.assertEqual(values["business_unit"], "Homeall Market")
+			self.assertNotIn("cost_center", values)
+			self.assertNotIn("branch", values)
+
+	def test_missing_business_unit_is_reported_before_insert(self):
+		self.frappe.db.exists.side_effect = lambda doctype, name: None if doctype == "Business Unit" else name
+		with self.assertRaisesRegex(ValueError, "Business Unit Homeall Market"):
+			self.create(make_order())
+		self.assertFalse(self.invoice.inserted)
 
 	def test_paid_aba_order_is_paid_in_full_without_the_delivery_fee(self):
 		self.create(

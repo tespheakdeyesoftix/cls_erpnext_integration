@@ -24,10 +24,7 @@ TABLE = "app_screen_layouts"
 LAYOUT_KEY = "dsku-home"
 NEW_BLOCK_PREFIX = "blk-new-"  # ids the page gives to blocks that are not saved yet
 
-# A banner in first place is the hero, shown behind the app bar. It stays first, and only these banner display
-# styles (`banners.layout_template`) work there. The other blocks are the body.
-HERO_STYLES = {"single": "Single", "carousel": "Carousel"}
-MAX_BODY_BLOCKS = 30
+MAX_BLOCKS = 30
 
 FEEDS = {"featured": "Featured"}
 
@@ -45,7 +42,7 @@ def _choice(label: str, choices: dict) -> dict:
 BLOCK_TYPES = {
 	"banner": {
 		"label": "Banner",
-		"settings": {"banner_name": {"kind": "reference", "label": "Banner set", "table": "banners"}},
+		"settings": {"banner_name": {"kind": "reference", "label": "Banner", "table": "banners"}},
 	},
 	"shortcuts": {
 		"label": "Shortcuts",
@@ -97,10 +94,6 @@ def _throw_conflict():
 	frappe.throw(_("This layout was changed by someone else. Refresh to load the latest version."))
 
 
-def _hero_id(blocks: list) -> str | None:
-	return _item_id(blocks[0], 0) if blocks and blocks[0].get("type") == "banner" else None
-
-
 def _map_block(block: dict, index: int) -> dict:
 	return {
 		"id": _item_id(block, index),
@@ -121,7 +114,6 @@ def map_layout(row: dict) -> dict:
 		"key": row.get("key") or "",
 		"title": row.get("name") or "",
 		"blocks": [_map_block(block, i) for i, block in enumerate(draft)],
-		"heroId": _hero_id(draft),
 		"hasUnpublished": draft != published,
 		"publishedVersion": row.get("published_version"),
 		"publishedAt": row.get("published_at"),
@@ -139,15 +131,11 @@ def get_layout() -> dict:
 	return {
 		"layout": map_layout(rows[0]),
 		"blockTypes": BLOCK_TYPES,
-		"heroStyles": HERO_STYLES,
-		"maxBodyBlocks": MAX_BODY_BLOCKS,
+		"maxBlocks": MAX_BLOCKS,
 		# What a banner or shortcuts block can point to, by table.
 		"references": {
-			table: client.table(table).select(columns).order("label").execute().data
-			for table, columns in (
-				("banners", "name, label, layout_template"),
-				("app_shortcuts", "name, label"),
-			)
+			table: client.table(table).select("name, label").order("label").execute().data
+			for table in ("banners", "app_shortcuts")
 		},
 	}
 
@@ -169,12 +157,6 @@ def _check_setting(client, key: str, field: dict, value):
 		if not client.table(field["table"]).select("name").eq("name", value).limit(1).execute().data:
 			frappe.throw(_("{0} {1} does not exist").format(_(field["label"]), value))
 	return value
-
-
-def _check_hero_banner(client, name: str):
-	rows = client.table("banners").select("layout_template").eq("name", name).limit(1).execute().data
-	if not rows or rows[0].get("layout_template") not in HERO_STYLES:
-		frappe.throw(_("The hero needs a Single or Carousel banner set"))
 
 
 def _apply_titles(stored: dict, change: dict) -> dict:
@@ -246,11 +228,9 @@ def _merge_blocks(client, stored_blocks: list, changes: list) -> list:
 	if not isinstance(changes, list):
 		frappe.throw(_("Blocks must be a list"))
 	stored = {_item_id(block, i): block for i, block in enumerate(stored_blocks)}
-	hero_id = _hero_id(stored_blocks)
-	hero_count = 1 if hero_id else 0
 	# A layout that is already over the limit can still be edited, but not grow.
-	if len(changes) > max(MAX_BODY_BLOCKS + hero_count, len(stored_blocks)):
-		frappe.throw(_("A layout can have at most {0} body blocks").format(MAX_BODY_BLOCKS))
+	if len(changes) > max(MAX_BLOCKS, len(stored_blocks)):
+		frappe.throw(_("A layout can have at most {0} blocks").format(MAX_BLOCKS))
 	merged = []
 	for change in changes:
 		block_id = str(change.get("id") or "") if isinstance(change, dict) else ""
@@ -258,14 +238,7 @@ def _merge_blocks(client, stored_blocks: list, changes: list) -> list:
 		base = stored.pop(block_id, None)
 		if base is None and not block_id.startswith(NEW_BLOCK_PREFIX):
 			_throw_conflict()
-		block = _apply_block(client, base, change)
-		if block_id == hero_id and "banner_name" in (change.get("settings") or {}):
-			_check_hero_banner(client, block["settings"]["banner_name"])
-		merged.append(block)
-	if hero_id and (not merged or str(changes[0]["id"]) != hero_id):
-		frappe.throw(
-			_("The hero banner must stay the first block. Hide it instead of moving or removing it.")
-		)
+		merged.append(_apply_block(client, base, change))
 	return merged
 
 

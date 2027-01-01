@@ -1,24 +1,38 @@
 <script setup>
 import { computed } from "vue";
 import AppIcon from "./AppIcon.vue";
+import BannerArtwork from "./BannerArtwork.vue";
 import BannerItem from "./BannerItem.vue";
 import BannerPreview from "./BannerPreview.vue";
-import { ASPECT_RATIOS, DISPLAY_STYLES, TITLE_LANGUAGES } from "../data";
+import { BANNER_STYLES, MAX_BANNER_ITEMS, TITLE_LANGUAGES } from "../data";
 import { formatDateTime } from "../utils";
 
-// `store` is the object returned by useBannerSet(). The form edits store.draft in place;
-// it is only rendered once the banner has loaded, so draft is never null here.
+// `store` is the object returned by useBanners(). The form edits store.draft in place;
+// it is only rendered while a banner is open, so draft and saved are never null here.
 const props = defineProps({
 	store: { type: Object, required: true },
 });
+const emit = defineEmits(["back"]);
+
+const SWITCHES = [
+	{ key: "published", label: "Published" },
+	{ key: "showTitle", label: "Show display title in app" },
+	{ key: "autoplay", label: "Autoplay" },
+	{ key: "loop", label: "Loop" },
+	{ key: "showIndicators", label: "Show page dots" },
+];
 
 const draft = computed(() => props.store.draft.value);
+const saved = computed(() => props.store.saved.value);
+const errors = computed(() => props.store.errors.value);
+const template = computed(() => BANNER_STYLES.find((t) => t.value === draft.value.style) || BANNER_STYLES[0]);
+
+const sizeLabel = (t) =>
+	t.perPage > 1 ? __("{0} × {1} each", [t.width, t.height]) : `${t.width} × ${t.height}`;
 
 function confirmRemove(item) {
-	const message = __("Remove banner “{0}”?", [item.internalName || item.localizations.en.title || __("Untitled")]);
-	const remove = () => props.store.removeItem(item.id);
-	if (window.frappe?.confirm) window.frappe.confirm(message, remove);
-	else if (window.confirm(message)) remove();
+	const name = frappe.utils.escape_html(item.internalName || __("Untitled"));
+	frappe.confirm(__("Remove banner item “{0}”?", [name]), () => props.store.removeItem(item.id));
 }
 </script>
 
@@ -29,30 +43,42 @@ function confirmRemove(item) {
 			<section class="dmh-panel">
 				<header class="dmh-panel__head">
 					<div class="dmh-panel__heading">
-						<span class="dmh-card__tile"><AppIcon name="image" :size="22" /></span>
+						<button
+							type="button"
+							class="dmh-icon-btn"
+							:aria-label="__('Back to banners')"
+							:title="__('Back to banners')"
+							@click="emit('back')"
+						>
+							<AppIcon name="back" :size="22" />
+						</button>
 						<div>
-							<h3>{{ __("Banner settings") }}</h3>
-							<p>{{ __("Last saved {0}", [formatDateTime(store.saved.value.updatedAt)]) }}</p>
+							<h3>{{ saved.title || saved.name }}</h3>
+							<p>{{ __("Last saved {0}", [formatDateTime(saved.updatedAt)]) }}</p>
 						</div>
 					</div>
-					<span
-						class="dmh-status"
-						:class="draft.status === 'Published' ? 'dmh-status--published' : 'dmh-status--draft'"
-					>
-						{{ __(draft.status) }}
+					<span class="dmh-status" :class="draft.published ? 'dmh-status--published' : 'dmh-status--draft'">
+						{{ draft.published ? __("Published") : __("Draft") }}
 					</span>
 				</header>
 
 				<div class="dmh-fields">
 					<label class="dmh-field">
 						<span class="dmh-field__label">{{ __("Title") }} <em>*</em></span>
-						<input v-model="draft.title" class="dmh-input" :class="{ 'is-invalid': store.errors.value.title }" type="text" />
-						<span v-if="store.errors.value.title" class="dmh-field__error">{{ store.errors.value.title }}</span>
+						<input
+							v-model="draft.title"
+							class="dmh-input"
+							:class="{ 'is-invalid': errors.title }"
+							type="text"
+							maxlength="160"
+						/>
+						<span v-if="errors.title" class="dmh-field__error">{{ errors.title }}</span>
+						<span v-else class="dmh-field__help">{{ __("Only shown here, not in the app.") }}</span>
 					</label>
 
 					<label class="dmh-field">
 						<span class="dmh-field__label">{{ __("Key") }}</span>
-						<input :value="draft.key" class="dmh-input dmh-input--mono" type="text" readonly />
+						<input :value="draft.name" class="dmh-input dmh-input--mono" type="text" readonly />
 						<span class="dmh-field__help">{{ __("Used by the mobile app. Cannot be changed.") }}</span>
 					</label>
 
@@ -61,153 +87,96 @@ function confirmRemove(item) {
 						<div class="dmh-titles__grid">
 							<label v-for="lang in TITLE_LANGUAGES" :key="lang.code" class="dmh-field">
 								<span class="dmh-field__help">{{ __(lang.label) }} ({{ lang.code.toUpperCase() }})</span>
-								<input v-model="draft.titles[lang.code]" class="dmh-input" type="text" :lang="lang.code" />
+								<input
+									v-model="draft.titles[lang.code]"
+									class="dmh-input"
+									:class="{ 'is-invalid': lang.code === 'en' && errors.titles }"
+									type="text"
+									maxlength="160"
+									:lang="lang.code"
+								/>
 							</label>
 						</div>
+						<span v-if="errors.titles" class="dmh-field__error">{{ errors.titles }}</span>
+						<span v-else class="dmh-field__help">
+							{{ __("The heading above the artwork. Languages left empty use the English title.") }}
+						</span>
 					</fieldset>
 
-					<div class="dmh-field">
-						<span class="dmh-field__label">{{ __("Display style") }}</span>
-						<div class="dmh-segmented" role="radiogroup" :aria-label="__('Display style')">
-							<button
-								v-for="style in DISPLAY_STYLES"
-								:key="style"
-								type="button"
-								role="radio"
-								:aria-checked="draft.display === style"
-								:class="{ 'is-active': draft.display === style }"
-								@click="draft.display = style"
+					<fieldset class="dmh-field dmh-field--full dmh-titles">
+						<legend class="dmh-field__label">{{ __("Style") }}</legend>
+						<div class="dmh-styles">
+							<label
+								v-for="t in BANNER_STYLES"
+								:key="t.value"
+								class="dmh-style"
+								:class="{ 'is-active': draft.style === t.value }"
 							>
-								{{ __(style) }}
-							</button>
+								<input v-model="draft.style" type="radio" name="dmh-banner-style" :value="t.value" />
+								<span class="dmh-style__screen">
+									<span class="dmh-style__page">
+										<BannerArtwork v-for="n in t.perPage" :key="n" :template="t" />
+									</span>
+								</span>
+								<strong>{{ __(t.label) }}</strong>
+								<span class="dmh-field__help">{{ sizeLabel(t) }}</span>
+							</label>
 						</div>
-					</div>
-
-					<label class="dmh-field">
-						<span class="dmh-field__label">{{ __("Aspect ratio") }}</span>
-						<select v-model="draft.aspect" class="dmh-input">
-							<option v-for="a in ASPECT_RATIOS" :key="a.value" :value="a.value">{{ a.label }}</option>
-						</select>
-					</label>
-
-					<label class="dmh-field">
-						<span class="dmh-field__label">{{ __("Maximum items") }}</span>
-						<input v-if="draft.display === 'Single'" class="dmh-input" type="number" value="1" disabled />
-						<input
-							v-else
-							v-model.number="draft.maxItems"
-							class="dmh-input"
-							:class="{ 'is-invalid': store.errors.value.maxItems }"
-							type="number"
-							min="1"
-							step="1"
-						/>
-						<span v-if="draft.display !== 'Single' && store.errors.value.maxItems" class="dmh-field__error">{{ store.errors.value.maxItems }}</span>
-					</label>
-
-							<label class="dmh-field">
-						<span class="dmh-field__label">{{ __("Start date") }}</span>
-						<input v-model="draft.startDate" class="dmh-input" type="date" />
-					</label>
-
-					<label class="dmh-field">
-						<span class="dmh-field__label">{{ __("End date") }}</span>
-						<input
-							v-model="draft.endDate"
-							class="dmh-input"
-							:class="{ 'is-invalid': store.errors.value.endDate }"
-							type="date"
-							:min="draft.startDate || undefined"
-						/>
-					</label>
-
-					<label class="dmh-field">
-						<span class="dmh-field__label">{{ __("Background colour") }}</span>
-						<span class="dmh-color">
-							<input v-model="draft.backgroundColor" type="color" />
-							<code>{{ draft.backgroundColor }}</code>
+						<span class="dmh-field__help">
+							{{ __("Use images with the same proportions. Offer text, prices and buttons belong in the image.") }}
 						</span>
-					</label>
-					
-					
+					</fieldset>
 
+					<label class="dmh-field">
+						<span class="dmh-field__label">{{ __("Starts") }}</span>
+						<input v-model="draft.startsAt" class="dmh-input" type="datetime-local" />
+						<span class="dmh-field__help">{{ __("Phnom Penh time. Empty: as soon as it is published.") }}</span>
+					</label>
+
+					<label class="dmh-field">
+						<span class="dmh-field__label">{{ __("Ends") }}</span>
+						<input
+							v-model="draft.endsAt"
+							class="dmh-input"
+							:class="{ 'is-invalid': errors.endsAt }"
+							type="datetime-local"
+							:min="draft.startsAt || undefined"
+						/>
+						<span v-if="errors.endsAt" class="dmh-field__error">{{ errors.endsAt }}</span>
+						<span v-else class="dmh-field__help">{{ __("Phnom Penh time. Hidden from this moment on. Empty: no end.") }}</span>
+					</label>
+
+					<label class="dmh-field">
+						<span class="dmh-field__label">{{ __("Autoplay interval (seconds)") }}</span>
+						<input
+							v-model.number="draft.interval"
+							class="dmh-input"
+							:class="{ 'is-invalid': errors.interval }"
+							type="number"
+							min="3"
+							max="15"
+							step="any"
+						/>
+						<span v-if="errors.interval" class="dmh-field__error">{{ errors.interval }}</span>
+						<span v-else class="dmh-field__help">{{ __("3 to 15. Used when Autoplay is on.") }}</span>
+					</label>
 
 					<div class="dmh-field dmh-field--full dmh-toggles">
 						<button
+							v-for="s in SWITCHES"
+							:key="s.key"
 							type="button"
 							role="switch"
 							class="dmh-switch"
-							:aria-checked="draft.status === 'Published'"
-							@click="draft.status = draft.status === 'Published' ? 'Draft' : 'Published'"
+							:aria-checked="draft[s.key]"
+							@click="draft[s.key] = !draft[s.key]"
 						>
 							<span class="dmh-switch__track"><span class="dmh-switch__thumb"></span></span>
-							{{ __("Published") }}
+							{{ __(s.label) }}
 						</button>
-
-						<button
-							type="button"
-							role="switch"
-							class="dmh-switch"
-							:aria-checked="draft.showTitle"
-							@click="draft.showTitle = !draft.showTitle"
-						>
-							<span class="dmh-switch__track"><span class="dmh-switch__thumb"></span></span>
-							{{ __("Show display title in app") }}
-						</button>
-
-						<template v-if="draft.display === 'Carousel'">
-							<button
-								type="button"
-								role="switch"
-								class="dmh-switch"
-								:aria-checked="draft.loop"
-								@click="draft.loop = !draft.loop"
-							>
-								<span class="dmh-switch__track"><span class="dmh-switch__thumb"></span></span>
-								{{ __("Loop") }}
-							</button>
-
-							<button
-								type="button"
-								role="switch"
-								class="dmh-switch"
-								:aria-checked="draft.autoplay"
-								@click="draft.autoplay = !draft.autoplay"
-							>
-								<span class="dmh-switch__track"><span class="dmh-switch__thumb"></span></span>
-								{{ __("Autoplay") }}
-							</button>
-
-							<label v-if="draft.autoplay" class="dmh-inline-field">
-								{{ __("Every") }}
-								<input
-									v-model.number="draft.interval"
-									class="dmh-input dmh-input--sm"
-									:class="{ 'is-invalid': store.errors.value.interval }"
-									type="number"
-									min="2"
-									max="30"
-								/>
-								{{ __("sec") }}
-							</label>
-
-							<button
-								type="button"
-								role="switch"
-								class="dmh-switch"
-								:aria-checked="draft.showIndicators"
-								@click="draft.showIndicators = !draft.showIndicators"
-							>
-								<span class="dmh-switch__track"><span class="dmh-switch__thumb"></span></span>
-								{{ __("Show indicators") }}
-							</button>
-						</template>
 					</div>
-					<span v-if="draft.display === 'Carousel' && draft.autoplay && store.errors.value.interval" class="dmh-field__error dmh-field--full">
-						{{ __("Autoplay interval:") }} {{ store.errors.value.interval }}
-					</span>
+					<span v-if="errors.published" class="dmh-field__error dmh-field--full">{{ errors.published }}</span>
 				</div>
-		
 			</section>
 
 			<!-- Banner items -->
@@ -217,7 +186,13 @@ function confirmRemove(item) {
 						<h3>{{ __("Banner items") }}</h3>
 						<p>{{ __("{0}/{1} published · shown in this order", [store.publishedCount.value, draft.items.length]) }}</p>
 					</div>
-					<button type="button" class="dmh-btn dmh-btn--outline dmh-btn--sm" @click="store.addItem()">
+					<button
+						type="button"
+						class="dmh-btn dmh-btn--outline dmh-btn--sm"
+						:disabled="!store.canAddItem.value"
+						:title="store.canAddItem.value ? '' : __('A banner can have at most {0} items', [MAX_BANNER_ITEMS])"
+						@click="store.addItem()"
+					>
 						<AppIcon name="add" :size="16" />
 						{{ __("Add item") }}
 					</button>
@@ -227,16 +202,15 @@ function confirmRemove(item) {
 					{{ __("No banner items yet. Add one to show it in the app.") }}
 				</p>
 
-				<ol class="dmh-items">
+				<ol v-else class="dmh-items">
 					<BannerItem
 						v-for="(item, index) in draft.items"
 						:key="item.id"
 						:item="item"
 						:index="index"
 						:count="draft.items.length"
-						:aspect="draft.aspect"
-						:color="draft.backgroundColor"
-						:errors="store.errors.value.items[item.id] || {}"
+						:template="template"
+						:errors="errors.items[item.id] || {}"
 						:upload="store.uploadImage"
 						@move="store.moveItem(item.id, $event)"
 						@remove="confirmRemove(item)"
@@ -246,7 +220,7 @@ function confirmRemove(item) {
 		</div>
 
 		<aside class="dmh-form__preview">
-			<BannerPreview :banner="draft" />
+			<BannerPreview :banner="draft" :template="template" />
 		</aside>
 	</div>
 </template>
@@ -405,44 +379,8 @@ function confirmRemove(item) {
 	font-size: 12.5px;
 }
 
-.dmh-input--sm {
-	width: 64px;
-	height: 30px;
-}
-
 .dmh-input.is-invalid {
 	border-color: #c0392b;
-}
-
-.dmh-segmented {
-	display: flex;
-	padding: 3px;
-	background: #eef0f2;
-	border-radius: 6px;
-}
-
-.dmh-segmented button {
-	flex: 1;
-	height: 30px;
-	padding: 0 8px;
-	font-size: 12.5px;
-	color: #4b5563;
-	white-space: nowrap;
-	background: transparent;
-	border: 0;
-	border-radius: 4px;
-	cursor: pointer;
-}
-
-.dmh-segmented button.is-active {
-	font-weight: 600;
-	color: var(--dmh-text);
-	background: #fff;
-	box-shadow: 0 1px 2px rgba(16, 24, 40, 0.12);
-}
-
-.dmh-segmented button:focus-visible {
-	outline: 2px solid var(--dmh-primary);
 }
 
 .dmh-color {
@@ -459,6 +397,81 @@ function confirmRemove(item) {
 	border: 1px solid #d1d5db;
 	border-radius: 6px;
 	cursor: pointer;
+}
+
+/* style picker */
+.dmh-styles {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+	gap: 10px;
+}
+
+.dmh-style {
+	position: relative;
+	display: grid;
+	gap: 2px;
+	margin: 0;
+	padding: 8px 8px 10px;
+	font-weight: 400;
+	background: #fff;
+	border: 1px solid #d1d5db;
+	border-radius: 6px;
+	cursor: pointer;
+}
+
+.dmh-style:hover {
+	border-color: #9ca3af;
+}
+
+.dmh-style.is-active {
+	background: var(--dmh-primary-soft);
+	border-color: var(--dmh-primary);
+	box-shadow: inset 0 0 0 1px var(--dmh-primary);
+}
+
+.dmh-style:focus-within {
+	outline: 2px solid var(--dmh-primary);
+	outline-offset: 2px;
+}
+
+.dmh-style input {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: 0;
+	opacity: 0;
+}
+
+.dmh-style strong {
+	font-size: 12.5px;
+	font-weight: 500;
+}
+
+.dmh-style__screen {
+	display: block;
+	margin-bottom: 6px;
+	container-type: inline-size;
+	background: #f6f7f8;
+	border-radius: 3px;
+}
+
+/* One reference screen wide, and as high as the highest template. */
+.dmh-style__page {
+	--u: calc(100cqw / 390);
+
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: calc(10 * var(--u));
+	height: calc(232 * var(--u));
+}
+
+.dmh-style .dmh-art {
+	background: #b9c2c7;
+}
+
+.dmh-style.is-active .dmh-art {
+	background: var(--dmh-primary);
 }
 
 /* switches */
@@ -514,20 +527,6 @@ function confirmRemove(item) {
 .dmh-switch:focus-visible .dmh-switch__track {
 	outline: 2px solid var(--dmh-primary);
 	outline-offset: 2px;
-}
-
-.dmh-switch--sm {
-	font-size: 12px;
-	color: var(--dmh-muted);
-}
-
-.dmh-inline-field {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	margin: 0;
-	font-size: 13px;
-	font-weight: 400;
 }
 
 /* items */
@@ -628,6 +627,11 @@ function confirmRemove(item) {
 	padding: 0 12px;
 	font-size: 12px;
 	gap: 6px;
+}
+
+.dmh-btn--sm:disabled {
+	cursor: not-allowed;
+	opacity: 0.5;
 }
 
 @media (max-width: 1200px) {

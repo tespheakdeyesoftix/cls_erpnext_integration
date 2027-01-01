@@ -127,10 +127,7 @@ class HomeallMarketOrder(Document):
 
 	if TYPE_CHECKING:
 		from frappe.types import DF
-
-		from homeall_ecommerce_integration.homeall_ecommerce_integration.doctype.homeall_market_order_item.homeall_market_order_item import (
-			HomeallMarketOrderItem,
-		)
+		from homeall_ecommerce_integration.homeall_ecommerce_integration.doctype.homeall_market_order_item.homeall_market_order_item import HomeallMarketOrderItem
 
 		cart_discount_amount: DF.Currency
 		created_at: DF.Datetime | None
@@ -148,9 +145,7 @@ class HomeallMarketOrder(Document):
 		payment_method: DF.Literal["cash_on_delivery", "aba_qr_pay"]
 		payment_qr_image_url: DF.Data | None
 		payment_reference: DF.Data | None
-		payment_status: DF.Literal[
-			"pay_on_delivery", "pending", "paid", "failed", "expired", "cancelled", "refunded"
-		]
+		payment_status: DF.Literal["pay_on_delivery", "pending", "paid", "failed", "expired", "cancelled", "refunded"]
 		payment_transaction_id: DF.Data | None
 		pricing_user_type_id: DF.Data | None
 		pricing_user_type_name: DF.Data | None
@@ -158,16 +153,7 @@ class HomeallMarketOrder(Document):
 		shipping_amount: DF.Currency
 		shipping_quote_id: DF.Data | None
 		shipping_snapshot: DF.Code | None
-		status: DF.Literal[
-			"pending",
-			"accepted",
-			"rejected",
-			"processing",
-			"out_for_delivery",
-			"delivered",
-			"completed",
-			"cancelled",
-		]
+		status: DF.Literal["pending", "accepted", "rejected", "processing", "out_for_delivery", "delivered", "completed", "cancelled"]
 		subtotal: DF.Currency
 		tax_amount: DF.Currency
 		total_amount: DF.Currency

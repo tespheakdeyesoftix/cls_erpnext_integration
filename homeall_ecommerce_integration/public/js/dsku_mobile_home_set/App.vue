@@ -6,9 +6,9 @@ import CollectionCard from "./components/CollectionCard.vue";
 import LayoutForm from "./components/LayoutForm.vue";
 import ShortcutForm from "./components/ShortcutForm.vue";
 import SectionNav from "./components/SectionNav.vue";
-import { SECTIONS } from "./data";
+import { BANNER_STYLES, SECTIONS } from "./data";
 import { byTitle, formatDateTime } from "./utils";
-import { useBannerSet } from "./useBannerSet";
+import { useBanners } from "./useBanners";
 import { useLayout } from "./useLayout";
 import { useSectionRoute } from "./useSectionRoute";
 import { useShortcuts } from "./useShortcuts";
@@ -23,17 +23,29 @@ const PANEL_ID = "dmh-section-panel";
 const { activeId, select: selectSection } = useSectionRoute(SECTIONS);
 const lastRefreshed = ref(new Date());
 const refreshing = ref(false);
-const banner = useBannerSet();
+const banners = useBanners();
 const layout = useLayout();
 const shortcuts = useShortcuts();
 // The Supabase store behind each section, by section id.
-const STORES = { banners: banner, layouts: layout, shortcuts };
+const STORES = { banners, layouts: layout, shortcuts };
 
 const section = computed(() => SECTIONS.find((s) => s.id === activeId.value));
 const isForm = computed(() => section.value.variant === "form");
 const store = computed(() => STORES[activeId.value]);
 // True while a form is on screen, so there is something to save.
 const editing = computed(() => !!store.value.draft.value);
+const bannerCards = computed(() =>
+	banners.list.value.map((b) => ({
+		id: b.id,
+		title: b.title || b.name,
+		key: b.name,
+		status: b.published ? "Published" : "Draft",
+		tags: [__(BANNER_STYLES.find((t) => t.value === b.style)?.label || b.style)],
+		published: b.items.filter((i) => i.published).length,
+		total: b.items.length,
+		updatedAt: b.updatedAt,
+	})).sort(byTitle)
+);
 const shortcutCards = computed(() =>
 	shortcuts.list.value.map((s) => ({
 		id: s.id,
@@ -49,6 +61,7 @@ const shortcutCards = computed(() =>
 		updatedAt: s.updatedAt,
 	})).sort(byTitle)
 );
+const cards = computed(() => (activeId.value === "banners" ? bannerCards.value : shortcutCards.value));
 
 watch(
 	section,
@@ -103,10 +116,43 @@ async function save() {
 	if (await active.save()) notify(__("Saved {0}", [active.saved.value.title]));
 }
 
-async function closeShortcut() {
+// Back to the list of banners or shortcuts.
+async function closeForm() {
+	const active = store.value;
 	// An upload that is still running would be lost too.
-	if ((shortcuts.dirty.value || shortcuts.uploading.value) && !(await confirmDiscard())) return;
-	shortcuts.close();
+	if ((active.dirty.value || active.uploading.value) && !(await confirmDiscard())) return;
+	active.close();
+}
+
+function newBanner() {
+	const dialog = new frappe.ui.Dialog({
+		title: __("New banner"),
+		fields: [
+			{ fieldname: "title", fieldtype: "Data", label: __("Title"), reqd: 1, length: 160 },
+			{
+				fieldname: "key",
+				fieldtype: "Data",
+				label: __("Key"),
+				reqd: 1,
+				length: 120,
+				description: __(
+					"The mobile app finds the banner by this key, and it cannot be changed later. Use lowercase letters and digits, with dots between words, such as home.promotions."
+				),
+			},
+		],
+		primary_action_label: __("Create draft"),
+		primary_action: async ({ title, key }) => {
+			dialog.disable_primary_action();
+			const created = await banners.create(key, title);
+			dialog.enable_primary_action();
+			// On failure the server's message is shown and the dialog keeps what was typed.
+			if (!created) return;
+			dialog.hide();
+			// Lets a layout block choose it without reloading the Layouts tab.
+			layout.references.value.banners?.push({ name: created.name, label: created.title });
+		},
+	});
+	dialog.show();
 }
 </script>
 
@@ -122,6 +168,15 @@ async function closeShortcut() {
 				<button type="button" class="dmh-btn dmh-btn--outline" :disabled="refreshing || store.saving.value" @click="refresh">
 					<AppIcon name="refresh" :size="18" :class="{ 'dmh-spin': refreshing }" />
 					{{ __("Refresh") }}
+				</button>
+				<button
+					v-if="activeId === 'banners' && store.loaded.value && !editing"
+					type="button"
+					class="dmh-btn dmh-btn--primary"
+					@click="newBanner"
+				>
+					<AppIcon name="add" :size="18" />
+					{{ __("New banner") }}
 				</button>
 				<template v-if="editing">
 					<span v-if="store.dirty.value" class="dmh-toolbar__dirty">{{ __("Unsaved changes") }}</span>
@@ -157,20 +212,25 @@ async function closeShortcut() {
 				</template>
 			</div>
 
-			<BannerForm v-else-if="activeId === 'banners'" :store="banner" />
-
 			<LayoutForm v-else-if="activeId === 'layouts'" :store="layout" @notify="notify" />
 
-			<ShortcutForm v-else-if="editing" :key="shortcuts.saved.value.id" :store="shortcuts" @back="closeShortcut" />
+			<BannerForm
+				v-else-if="editing && activeId === 'banners'"
+				:key="banners.saved.value.id"
+				:store="banners"
+				@back="closeForm"
+			/>
 
-			<div v-else-if="shortcutCards.length" class="dmh-grid">
+			<ShortcutForm v-else-if="editing" :key="shortcuts.saved.value.id" :store="shortcuts" @back="closeForm" />
+
+			<div v-else-if="cards.length" class="dmh-grid">
 				<CollectionCard
-					v-for="item in shortcutCards"
+					v-for="item in cards"
 					:key="item.id"
 					:item="item"
 					:icon="section.icon"
 					:can-duplicate="false"
-					@open="shortcuts.open(item.id)"
+					@open="store.open(item.id)"
 				/>
 			</div>
 
@@ -222,7 +282,7 @@ async function closeShortcut() {
 	gap: 10px;
 }
 
-/* Banner settings: Save stays in view, just below the desk page header. */
+/* Forms: Save stays in view, just below the desk page header. */
 .dmh-toolbar.is-sticky {
 	position: sticky;
 	top: var(--page-head-height, 48px);

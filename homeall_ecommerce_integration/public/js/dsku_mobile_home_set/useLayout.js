@@ -53,8 +53,7 @@ export function useLayout() {
 	const draft = ref(null);
 	const blockTypes = ref({});
 	const references = ref({}); // {table: [{name, label}]}: what a block can point to
-	const heroStyles = ref({}); // {layout_template: label}: the banner sets that work as the hero
-	const maxBodyBlocks = ref(0);
+	const maxBlocks = ref(0);
 	const assignments = useLayoutAssignments();
 	const loading = ref(false);
 	const loaded = ref(false);
@@ -74,8 +73,7 @@ export function useLayout() {
 			const { message } = await frappe.call({ method: `${MODULE}.get_layout`, type: "GET" });
 			blockTypes.value = message.blockTypes;
 			references.value = message.references;
-			heroStyles.value = message.heroStyles;
-			maxBodyBlocks.value = message.maxBodyBlocks;
+			maxBlocks.value = message.maxBlocks;
 			show(message.layout);
 			loaded.value = true;
 			// The Assignments tab loads when it is first opened; after that Refresh covers it too.
@@ -122,12 +120,8 @@ export function useLayout() {
 			Object.values(errors.value.blocks).every((e) => !Object.keys(e).length)
 	);
 
-	// The hero is a banner that is fixed in first place; the other blocks are the body.
-	const hero = computed(() => draft.value?.blocks.find((b) => b.id === draft.value.heroId));
-	const bodyBlocks = computed(() => (draft.value?.blocks || []).filter((b) => b !== hero.value));
-
 	function addBlock(type) {
-		if (bodyBlocks.value.length >= maxBodyBlocks.value) return;
+		if (draft.value.blocks.length >= maxBlocks.value) return;
 		const { titles, show_title, settings } = blockTypes.value[type];
 		const block = {
 			id: newId(),
@@ -153,7 +147,7 @@ export function useLayout() {
 		const { blocks } = draft.value;
 		const from = blocks.findIndex((b) => b.id === id);
 		const to = from + delta;
-		if (from === -1 || to < (hero.value ? 1 : 0) || to >= blocks.length) return;
+		if (from === -1 || to < 0 || to >= blocks.length) return;
 		const [block] = blocks.splice(from, 1);
 		blocks.splice(to, 0, block);
 	}
@@ -198,10 +192,7 @@ export function useLayout() {
 		saved,
 		blockTypes,
 		references,
-		heroStyles,
-		maxBodyBlocks,
-		hero,
-		bodyBlocks,
+		maxBlocks,
 		assignments,
 		dirty,
 		hasUnpublished,

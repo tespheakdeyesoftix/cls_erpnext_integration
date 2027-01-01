@@ -11,6 +11,7 @@ from frappe.utils import cstr, flt
 
 ORDER_LINK_FIELD = "custom_online_order_id"
 GENERAL_CUSTOMER = "App User"
+BUSINESS_UNIT = "Homeall Market"
 INVOICE_STATUSES = frozenset({"accepted", "processing", "out_for_delivery", "delivered", "completed"})
 # Supabase payment method -> Mode of Payment. It needs a default account for the invoice's company.
 PAYMENT_MODES = {"aba_qr_pay": "ABA Bank-USD-000580108"}
@@ -77,6 +78,20 @@ def _resolve_company(items: list[dict[str, Any]]) -> str:
 	if not company:
 		frappe.throw(_("Set a default Company before creating Sales Invoices from online orders."))
 	return company
+
+
+def _get_dimensions() -> dict[str, str]:
+	"""Return the values the Sales Invoice form fills when staff choose the Business Unit."""
+	if not frappe.db.exists("Business Unit", BUSINESS_UNIT):
+		frappe.throw(_("The Business Unit {0} does not exist. Create it first.").format(BUSINESS_UNIT))
+	unit = frappe.get_cached_doc("Business Unit", BUSINESS_UNIT)
+	dimensions = {
+		"business_unit": BUSINESS_UNIT,
+		"business_line": unit.business_line,
+		"cost_center": next((row.cost_center for row in unit.cost_center if row.cost_center), None),
+		"branch": next((row.branch for row in unit.branch if row.branch), None),
+	}
+	return {field: value for field, value in dimensions.items() if value}
 
 
 def _resolve_uom(item_code: str, uom: str) -> str:
@@ -215,6 +230,7 @@ def create_draft_invoice(client: Any, order_id: str) -> str:
 	customer = resolve_customer(order)
 	company = _resolve_company(items)
 	payment_mode = _get_payment_mode(order, company)
+	dimensions = _get_dimensions()
 	invoice = frappe.new_doc("Sales Invoice")
 	invoice.update(
 		{
@@ -228,10 +244,11 @@ def create_draft_invoice(client: Any, order_id: str) -> str:
 			"discount_amount": float(_decimal(order.get("cart_discount_amount"))),
 			"remarks": _build_remarks(order, customer),
 			ORDER_LINK_FIELD: order_id,
+			**dimensions,
 		}
 	)
 	for item in items:
-		invoice.append("items", _build_item(item))
+		invoice.append("items", {**_build_item(item), **dimensions})
 
 	# Checkout prices are final: do not let customer, company or item defaults add tax.
 	invoice.flags.dont_auto_add_taxes = True

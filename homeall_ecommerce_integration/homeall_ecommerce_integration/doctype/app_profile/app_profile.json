@@ -1,0 +1,290 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "creation": "2027-01-01 13:51:31.641368",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "overiew_tab",
+  "mtd_sales_revenue",
+  "receivable",
+  "cashback_percentage",
+  "column_break_krcn",
+  "total_earned_cashback",
+  "cashback_balance",
+  "cashback_currency",
+  "details_tab",
+  "profile_section",
+  "internal_name",
+  "active",
+  "is_admin",
+  "full_name",
+  "username",
+  "phone",
+  "email",
+  "avatar_url",
+  "party",
+  "user_type",
+  "default_price_list",
+  "default_price_list_id",
+  "department",
+  "column_break_jaao",
+  "is_customer",
+  "erp_customer",
+  "is_vendor",
+  "erp_suppliers",
+  "is_employee",
+  "erp_employee_number",
+  "is_dsku_user",
+  "extra_info_section",
+  "referral_number",
+  "referred_by",
+  "address_tab",
+  "profile_email_edited",
+  "profile_phone_edited"
+ ],
+ "fields": [
+  {
+   "fieldname": "internal_name",
+   "fieldtype": "Data",
+   "label": "Internal Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "full_name",
+   "fieldtype": "Data",
+   "label": "Full name"
+  },
+  {
+   "fieldname": "phone",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Phone"
+  },
+  {
+   "fieldname": "email",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Email"
+  },
+  {
+   "fieldname": "avatar_url",
+   "fieldtype": "Data",
+   "label": "Avatar URL"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_customer",
+   "fieldtype": "Check",
+   "label": "Is Customer"
+  },
+  {
+   "depends_on": "eval:!doc.is_customer === 1",
+   "fieldname": "erp_customer",
+   "fieldtype": "Data",
+   "label": "ERP Customer"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_vendor",
+   "fieldtype": "Check",
+   "label": "Is Vendor"
+  },
+  {
+   "depends_on": "eval:!doc.is_vendor === 1",
+   "fieldname": "erp_suppliers",
+   "fieldtype": "Data",
+   "label": "ERP Suppliers"
+  },
+  {
+   "default": "1",
+   "fieldname": "active",
+   "fieldtype": "Check",
+   "label": "Active"
+  },
+  {
+   "fieldname": "profile_section",
+   "fieldtype": "Section Break",
+   "label": "Profile"
+  },
+  {
+   "fieldname": "username",
+   "fieldtype": "Data",
+   "label": "Username"
+  },
+  {
+   "fieldname": "column_break_jaao",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_dsku_user",
+   "fieldtype": "Check",
+   "label": "Is DSKU User"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_admin",
+   "fieldtype": "Check",
+   "label": "Is Admin"
+  },
+  {
+   "fieldname": "overiew_tab",
+   "fieldtype": "Tab Break",
+   "label": "Overiew"
+  },
+  {
+   "fieldname": "mtd_sales_revenue",
+   "fieldtype": "Currency",
+   "label": "Mtd Sales Revenue",
+   "read_only": 1
+  },
+  {
+   "fieldname": "receivable",
+   "fieldtype": "Currency",
+   "label": "Receivable",
+   "read_only": 1
+  },
+  {
+   "fieldname": "party",
+   "fieldtype": "Link",
+   "label": "Party",
+   "options": "Customer"
+  },
+  {
+   "fieldname": "user_type",
+   "fieldtype": "Link",
+   "label": "User Type",
+   "options": "App User Type"
+  },
+  {
+   "fieldname": "address_tab",
+   "fieldtype": "Tab Break",
+   "label": "Address"
+  },
+  {
+   "fieldname": "default_price_list",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Default Price List",
+   "options": "Price List"
+  },
+  {
+   "fieldname": "default_price_list_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Default Price List ID",
+   "options": "Price List"
+  },
+  {
+   "fieldname": "extra_info_section",
+   "fieldtype": "Section Break",
+   "label": "Extra Info"
+  },
+  {
+   "fieldname": "referral_number",
+   "fieldtype": "Data",
+   "label": "Referral Number"
+  },
+  {
+   "fieldname": "referred_by",
+   "fieldtype": "Data",
+   "label": "Referred By"
+  },
+  {
+   "fieldname": "total_earned_cashback",
+   "fieldtype": "Currency",
+   "label": "Total Earned Cashback",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "is_employee",
+   "fieldtype": "Check",
+   "label": "Is Employee"
+  },
+  {
+   "depends_on": "eval:!doc.is_vendor === 1",
+   "fieldname": "erp_employee_number",
+   "fieldtype": "Data",
+   "label": "ERP Employee Number"
+  },
+  {
+   "fieldname": "department",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Department",
+   "options": "Department"
+  },
+  {
+   "fieldname": "cashback_percentage",
+   "fieldtype": "Float",
+   "label": "Cashback Percentage",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "profile_email_edited",
+   "fieldtype": "Check",
+   "label": "Profile Email Edited"
+  },
+  {
+   "default": "0",
+   "fieldname": "profile_phone_edited",
+   "fieldtype": "Check",
+   "label": "Profile Phone Edited"
+  },
+  {
+   "fieldname": "column_break_krcn",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cashback_currency",
+   "fieldtype": "Link",
+   "label": "Cashback Currency",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cashback_balance",
+   "fieldtype": "Currency",
+   "label": "Cashback Balance",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "details_tab",
+   "fieldtype": "Tab Break",
+   "label": "Details"
+  }
+ ],
+ "grid_page_length": 50,
+ "is_virtual": 1,
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2027-01-01 16:04:04.016530",
+ "modified_by": "Administrator",
+ "module": "Homeall Ecommerce Integration",
+ "name": "App Profile",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

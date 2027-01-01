@@ -1,6 +1,6 @@
 {
  "actions": [],
- "creation": "2026-12-30 13:48:34.199734",
+ "creation": "2026-12-31 16:36:22.501462",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
@@ -76,6 +76,7 @@
   {
    "fieldname": "user_id",
    "fieldtype": "Data",
+   "hidden": 1,
    "label": "User ID",
    "read_only": 1
   },
@@ -88,6 +89,7 @@
   {
    "fieldname": "pricing_user_type_id",
    "fieldtype": "Data",
+   "hidden": 1,
    "label": "Pricing User Type ID",
    "read_only": 1
   },
@@ -126,6 +128,7 @@
   {
    "fieldname": "idempotency_key",
    "fieldtype": "Data",
+   "hidden": 1,
    "label": "Idempotency Key",
    "read_only": 1
   },
@@ -322,7 +325,7 @@
  "is_virtual": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-31 16:21:00.000000",
+ "modified": "2027-01-01 13:27:40.421657",
  "modified_by": "Administrator",
  "module": "Homeall Ecommerce Integration",
  "name": "Homeall Market Order",
