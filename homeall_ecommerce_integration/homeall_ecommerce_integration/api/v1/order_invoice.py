@@ -79,6 +79,29 @@ def _resolve_company(items: list[dict[str, Any]]) -> str:
 	return company
 
 
+def _resolve_uom(item_code: str, uom: str) -> str:
+	"""Return the current name of a UOM that was renamed after the order was placed."""
+	if frappe.db.exists("UOM", uom):
+		return uom
+	# Frappe notes each rename and merge on the UOM, and keeps the note on its current name.
+	names = frappe.get_all(
+		"Comment",
+		filters={
+			"reference_doctype": "UOM",
+			"comment_type": "Edit",
+			"content": ["like", f"%<strong>{uom}</strong>%"],
+		},
+		pluck="reference_name",
+	)
+	item_uoms = frappe.get_all(
+		"UOM Conversion Detail", filters={"parenttype": "Item", "parent": item_code}, pluck="uom"
+	)
+	matches = set(names) & set(item_uoms)
+	if len(matches) != 1:
+		frappe.throw(_("UOM {0} of Item {1} does not exist in ERPNext.").format(uom, item_code))
+	return matches.pop()
+
+
 def _build_item(item: dict[str, Any]) -> dict[str, Any]:
 	from erpnext.stock.get_item_details import get_conversion_factor
 
@@ -86,14 +109,15 @@ def _build_item(item: dict[str, Any]) -> dict[str, Any]:
 	if not frappe.db.exists("Item", item_code):
 		frappe.throw(_("Item {0} does not exist in ERPNext.").format(item_code))
 
+	uom = _resolve_uom(item_code, item["uom"])
 	is_free = item.get("line_type") == "free"
 	rate = Decimal(0) if is_free else _decimal(item["unit_price"])
 	price_list_rate = Decimal(0) if is_free else _decimal(item["base_unit_price"])
 	row = {
 		"item_code": item_code,
 		"qty": flt(item["quantity"]),
-		"uom": item["uom"],
-		"conversion_factor": get_conversion_factor(item_code, item["uom"], throw_if_missing=True)[
+		"uom": uom,
+		"conversion_factor": get_conversion_factor(item_code, uom, throw_if_missing=True)[
 			"conversion_factor"
 		],
 		"price_list_rate": float(price_list_rate),

@@ -126,6 +126,40 @@ class TestResolveCustomer(InvoiceTestCase):
 			order_invoice.resolve_customer(make_order(erp_customer=None))
 
 
+class TestResolveUom(InvoiceTestCase):
+	def resolve(self, renamed_to, item_uoms, exists=None):
+		self.frappe.db.exists.return_value = exists
+		self.frappe.get_all.side_effect = lambda doctype, **kwargs: (
+			renamed_to if doctype == "Comment" else item_uoms
+		)
+		return order_invoice._resolve_uom("A", "Glass")
+
+	def test_existing_uom_is_kept_without_a_lookup(self):
+		self.assertEqual(self.resolve([], [], exists="Glass"), "Glass")
+		self.frappe.get_all.assert_not_called()
+
+	def test_renamed_uom_returns_its_current_name(self):
+		self.assertEqual(self.resolve(["gls", "gls"], ["gls", "box"]), "gls")
+
+	def test_only_a_uom_of_the_item_is_used(self):
+		self.assertEqual(self.resolve(["gls", "jug"], ["jug"]), "jug")
+
+	def test_no_single_match_is_reported(self):
+		for renamed_to, item_uoms in (([], ["gls"]), (["gls"], ["box"]), (["gls", "jug"], ["gls", "jug"])):
+			with self.subTest(renamed_to=renamed_to), self.assertRaisesRegex(ValueError, "UOM Glass of Item A"):
+				self.resolve(renamed_to, item_uoms)
+
+	def test_invoice_row_uses_the_current_name(self):
+		self.frappe.db.exists.side_effect = lambda doctype, name: None if doctype == "UOM" else name
+		self.frappe.get_all.side_effect = lambda doctype, **kwargs: ["gls"]
+		item = {**make_order()["items"][0], "uom": "Glass"}
+		with patch(
+			"erpnext.stock.get_item_details.get_conversion_factor", return_value={"conversion_factor": 1}
+		) as get_factor:
+			self.assertEqual(order_invoice._build_item(item)["uom"], "gls")
+		get_factor.assert_called_once_with("A", "gls", throw_if_missing=True)
+
+
 class TestCreateDraftInvoice(InvoiceTestCase):
 	def create(self, order, grand_total=16, khr_rate=4000, payment_account="ABA - H"):
 		client = MagicMock()
