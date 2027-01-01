@@ -248,6 +248,11 @@ doc_events["Price List"]["before_rename"] = (
     "homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync.block_price_list_merge"
 )
 
+# A rename updates Item and Item Price with SQL, so their own hooks do not run.
+doc_events["UOM"] = {
+    "after_rename": "homeall_ecommerce_integration.controller.mark_uom_items_unsynced",
+}
+
 # Catalog API caches (wholesales / sale_forces): drop the category tree when Item Groups change.
 _CLEAR_CATEGORY_CACHE = "homeall_ecommerce_integration.api.wholesales.v1.cache.clear_category_cache"
 for _event in ("on_update", "on_trash", "after_rename"):

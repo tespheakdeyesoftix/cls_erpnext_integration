@@ -19,6 +19,9 @@ ITEM_GROUPS_TIMEOUT = 60 * 60
 # Products are synced in small jobs; each job queues the next one.
 PRODUCTS_PER_JOB = 100
 MAX_FAILED_PRODUCT_JOBS = 3  # in a row
+# Postgres error classes caused by the data of a row, not by the connection or login:
+# 22 data exception, 23 constraint violation, P0 raised by a trigger.
+REJECTED_DATA_CODES = ("22", "23", "P0")
 PRODUCT_FILTERS = {
     "disabled": 0,
     "custom_business_profile": [">", "00000000-0000-0000-0000-000000000000"],
@@ -427,7 +430,7 @@ def sync_product_batch(after="", failures=0):
         return
 
     try:
-        _sync_items(names)
+        _sync_items_or_each(names)
         failures = 0
     except Exception:
         # Do not raise: Frappe retries a job after a lock error, and every retry would
@@ -451,6 +454,37 @@ def sync_product_batch(after="", failures=0):
         return
 
     _queue_product_batch(after=names[-1], failures=failures)
+
+
+def _sync_items_or_each(names):
+    """Sync these items together, or one by one when Supabase rejects their data.
+
+    Supabase rejects the whole upload for one bad product. Rejected items are logged
+    and stay unsynced. Raises when no item was synced.
+    """
+    try:
+        return _sync_items(names)
+    except APIError as e:
+        if len(names) == 1 or not _is_rejected_data(e):
+            raise
+        frappe.db.rollback()
+        batch_error = e
+
+    synced_count = 0
+    for name in names:
+        try:
+            synced_count += _sync_items([name])["synced_count"]
+        except APIError as e:
+            if not _is_rejected_data(e):
+                raise
+            frappe.db.rollback()  # already logged
+
+    if not synced_count:
+        raise batch_error
+
+
+def _is_rejected_data(error):
+    return str(getattr(error, "code", None) or "").startswith(REJECTED_DATA_CODES)
 
 
 def _sync_items(names):
@@ -1023,6 +1057,12 @@ def item_to_product(item, supabase_id, currency):
     uom_to_dict = []
     uoms = [d for d in item.uoms if d.uom != item.stock_uom and d.custom_is_publish == 1 ]
     if uoms:
+        # Supabase (private.valid_product_uoms) requires the base UOM in a non-empty list.
+        uom_to_dict.append({
+            "uom": item.stock_uom,
+            "conversion_factor": 1,
+            "allow_order": True
+        })
         for u in uoms:
             uom_to_dict.append({
                 "uom":u.uom,

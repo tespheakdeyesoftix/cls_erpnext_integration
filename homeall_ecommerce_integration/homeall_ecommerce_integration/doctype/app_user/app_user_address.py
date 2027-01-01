@@ -11,6 +11,7 @@ from uuid import uuid4
 import frappe
 from frappe import _
 from frappe.utils import cint, get_datetime
+from postgrest.exceptions import APIError
 
 from homeall_ecommerce_integration.controller import is_valid_uuid
 from homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync import init_supabase
@@ -60,7 +61,11 @@ def _log_error(title: str, operation: str, error: Exception) -> None:
 	message = f"Operation: {operation}\nException type: {type(error).__name__}"
 	if error_code := getattr(error, "code", None):
 		message += f"\nSupabase error code: {error_code}"
-	frappe.log_error(title=title, message=message)
+	# Database errors name the rejected rule. Their details can contain row values, so omit those.
+	if isinstance(error, APIError) and error.message:
+		message += f"\nSupabase error message: {error.message}"
+	# Callers throw after logging, and the rollback would discard a directly inserted log.
+	frappe.log_error(title=title, message=message, defer_insert=True)
 
 
 def _parse_values(values: dict | str | None) -> frappe._dict:
@@ -366,6 +371,34 @@ def _snapshot(addresses: list[Any], app_user: str) -> dict[str, dict]:
 	return payloads
 
 
+def _get_remote_default_id(supabase, app_user: str) -> str | None:
+	"""Return the user's default address in Supabase, which may not exist in ERP."""
+	try:
+		response = (
+			supabase.table(ADDRESS_TABLE)
+			.select("id")
+			.eq("user_id", app_user)
+			.eq("is_default", True)
+			.limit(2)
+			.execute()
+		)
+	except Exception as error:
+		_log_error("Supabase Address Validation Error", "read default address", error)
+		frappe.throw(_("Could not read the user addresses from Supabase. Please try again."))
+	rows = response.data or []
+	return str(rows[0]["id"]) if rows else None
+
+
+def _align_local_default(addresses: list[Any], remote_default_id: str | None) -> None:
+	"""Match ERP to the default in Supabase, which the customer may have changed in the app."""
+	if not remote_default_id:
+		return
+	for address in addresses:
+		is_default = int(address.custom_supabase_id == remote_default_id)
+		if cint(address.is_shipping_address) != is_default:
+			address.db_set("is_shipping_address", is_default, update_modified=False)
+
+
 def _validate_rows(response, expected_ids: set[str], operation: str) -> None:
 	rows = response.data or []
 	returned_ids = {str(row.get("id")) for row in rows}
@@ -373,10 +406,35 @@ def _validate_rows(response, expected_ids: set[str], operation: str) -> None:
 		raise ValueError(f"Supabase {operation} did not return the expected address rows")
 
 
-def _apply_remote_snapshot(supabase, before: dict[str, dict], after: dict[str, dict], app_user: str) -> None:
+def _set_remote_default(supabase, address_id: str, app_user: str, is_default: bool) -> None:
+	response = (
+		supabase.table(ADDRESS_TABLE)
+		.update({"is_default": is_default})
+		.eq("id", address_id)
+		.eq("user_id", app_user)
+		.execute()
+	)
+	_validate_rows(response, {address_id}, "default address update")
+
+
+def _split_by_default(rows: dict[str, dict]) -> tuple[dict[str, dict], dict[str, dict]]:
+	"""Split rows so the old default can be cleared before the new one is written.
+
+	Supabase allows one default address per user and checks that rule on every row.
+	"""
+	regular = {address_id: row for address_id, row in rows.items() if not row["is_default"]}
+	default = {address_id: row for address_id, row in rows.items() if row["is_default"]}
+	return regular, default
+
+
+def _apply_remote_snapshot(
+	supabase,
+	before: dict[str, dict],
+	after: dict[str, dict],
+	app_user: str,
+	replaced_default_id: str | None = None,
+) -> None:
 	removed_ids = set(before) - set(after)
-	new_ids = set(after) - set(before)
-	existing_ids = set(after) & set(before)
 
 	for address_id in removed_ids:
 		response = (
@@ -388,20 +446,33 @@ def _apply_remote_snapshot(supabase, before: dict[str, dict], after: dict[str, d
 		)
 		_validate_rows(response, {address_id}, "address delete")
 
-	if new_ids:
-		response = supabase.table(ADDRESS_TABLE).insert([after[address_id] for address_id in new_ids]).execute()
-		_validate_rows(response, new_ids, "address insert")
+	if replaced_default_id:
+		_set_remote_default(supabase, replaced_default_id, app_user, False)
 
-	if existing_ids:
-		response = (
-			supabase.table(ADDRESS_TABLE)
-			.upsert([after[address_id] for address_id in existing_ids], on_conflict="id")
-			.execute()
-		)
-		_validate_rows(response, existing_ids, "address update")
+	for rows in _split_by_default(after):
+		existing_ids = set(rows) & set(before)
+		new_ids = set(rows) - set(before)
+		if existing_ids:
+			response = (
+				supabase.table(ADDRESS_TABLE)
+				.upsert([rows[address_id] for address_id in existing_ids], on_conflict="id")
+				.execute()
+			)
+			_validate_rows(response, existing_ids, "address update")
+		if new_ids:
+			response = (
+				supabase.table(ADDRESS_TABLE).insert([rows[address_id] for address_id in new_ids]).execute()
+			)
+			_validate_rows(response, new_ids, "address insert")
 
 
-def _restore_remote_snapshot(supabase, before: dict[str, dict], after: dict[str, dict], app_user: str) -> None:
+def _restore_remote_snapshot(
+	supabase,
+	before: dict[str, dict],
+	after: dict[str, dict],
+	app_user: str,
+	replaced_default_id: str | None = None,
+) -> None:
 	try:
 		added_ids = set(after) - set(before)
 		for address_id in added_ids:
@@ -412,23 +483,38 @@ def _restore_remote_snapshot(supabase, before: dict[str, dict], after: dict[str,
 				.eq("user_id", app_user)
 				.execute()
 			)
-		if before:
-			supabase.table(ADDRESS_TABLE).upsert(list(before.values()), on_conflict="id").execute()
+		for rows in _split_by_default(before):
+			if rows:
+				supabase.table(ADDRESS_TABLE).upsert(list(rows.values()), on_conflict="id").execute()
+		if replaced_default_id:
+			_set_remote_default(supabase, replaced_default_id, app_user, True)
 	except Exception as error:
 		_log_error("Supabase Address Rollback Compensation Error", "restore address snapshot", error)
 
 
-def _sync_remote(supabase, before: dict[str, dict], after: dict[str, dict], app_user: str) -> None:
+def _sync_remote(
+	supabase,
+	before: dict[str, dict],
+	after: dict[str, dict],
+	app_user: str,
+	remote_default_id: str | None = None,
+) -> None:
+	# A default that ERP does not have is only cleared when an ERP address takes over.
+	replaced_default_id = None
+	if remote_default_id and remote_default_id not in before:
+		if any(row["is_default"] for row in after.values()):
+			replaced_default_id = remote_default_id
+
 	try:
-		_apply_remote_snapshot(supabase, before, after, app_user)
+		_apply_remote_snapshot(supabase, before, after, app_user, replaced_default_id)
 	except Exception as error:
 		_log_error("Supabase Address Sync Error", "synchronize user addresses", error)
-		_restore_remote_snapshot(supabase, before, after, app_user)
+		_restore_remote_snapshot(supabase, before, after, app_user, replaced_default_id)
 		frappe.throw(_("Could not synchronize the user address with Supabase. Please try again."))
 
 	frappe.db.after_rollback.add(
 		lambda supabase=supabase, before=before, after=after, app_user=app_user: (
-			_restore_remote_snapshot(supabase, before, after, app_user)
+			_restore_remote_snapshot(supabase, before, after, app_user, replaced_default_id)
 		)
 	)
 
@@ -496,15 +582,26 @@ def save_user_address(app_user: str, values: dict | str, address_name: str | Non
 		address = frappe.new_doc(ADDRESS_DOCTYPE)
 		address.custom_supabase_id = str(uuid4())
 		address.append("links", {"link_doctype": APP_USER_DOCTYPE, "link_name": app_user})
-		if not _get_linked_address_names(app_user):
-			values.is_default = 1
 
 	before_addresses = _get_linked_addresses(app_user)
-	before = _snapshot(before_addresses, app_user)
 	supabase = init_supabase()
 	_validate_remote_price_list(supabase, price_list_id, values.price_list)
 	_validate_remote_village(supabase, values.village_code)
-	if address_name and cint(address.is_shipping_address) and not values.is_default:
+
+	was_default = cint(address.is_shipping_address) if address_name else 0
+	remote_default_id = _get_remote_default_id(supabase, app_user)
+	if remote_default_id:
+		_align_local_default(before_addresses, remote_default_id)
+		is_remote_default = int(address.custom_supabase_id == remote_default_id)
+		# The form can show an outdated default. Only change it when staff changed the checkbox.
+		if address_name and values.is_default == was_default:
+			values.is_default = is_remote_default
+		was_default = is_remote_default
+	elif not before_addresses:
+		values.is_default = 1
+	before = _snapshot(before_addresses, app_user)
+
+	if was_default and not values.is_default:
 		replacement = next((item for item in before_addresses if item.name != address.name), None)
 		if replacement:
 			replacement.db_set("is_shipping_address", 1)
@@ -517,7 +614,7 @@ def save_user_address(app_user: str, values: dict | str, address_name: str | Non
 	address.save()
 
 	after = _snapshot(_get_linked_addresses(app_user), app_user)
-	_sync_remote(supabase, before, after, app_user)
+	_sync_remote(supabase, before, after, app_user, remote_default_id)
 	return {"address": _serialize_address(address), "addresses": _serialized_addresses(app_user)}
 
 
@@ -526,8 +623,14 @@ def delete_user_address(app_user: str, address_name: str) -> dict:
 	_get_app_user(app_user, "write")
 	address = _get_owned_address(app_user, address_name, "delete")
 	before_addresses = _get_linked_addresses(app_user)
+	supabase = init_supabase()
+	remote_default_id = _get_remote_default_id(supabase, app_user)
+	_align_local_default(before_addresses, remote_default_id)
 	before = _snapshot(before_addresses, app_user)
-	was_default = bool(cint(address.is_shipping_address))
+	if remote_default_id:
+		was_default = address.custom_supabase_id == remote_default_id
+	else:
+		was_default = bool(cint(address.is_shipping_address))
 
 	frappe.delete_doc(ADDRESS_DOCTYPE, address.name)
 	remaining = _get_linked_addresses(app_user)
@@ -535,5 +638,5 @@ def delete_user_address(app_user: str, address_name: str) -> dict:
 		remaining[0].db_set("is_shipping_address", 1)
 
 	after = _snapshot(_get_linked_addresses(app_user), app_user)
-	_sync_remote(init_supabase(), before, after, app_user)
+	_sync_remote(supabase, before, after, app_user, remote_default_id)
 	return {"deleted": address_name, "addresses": _serialized_addresses(app_user)}

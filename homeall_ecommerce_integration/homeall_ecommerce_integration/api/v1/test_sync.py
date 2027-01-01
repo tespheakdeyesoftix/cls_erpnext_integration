@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, call, patch
 import httpx
 from postgrest.exceptions import APIError
 
-from homeall_ecommerce_integration import hooks
+from homeall_ecommerce_integration import controller, hooks
 from homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1 import sync
 
 PARENTS = {"Root": None, "Food": "Root", "Snacks": "Food", "Drinks": "Food"}
@@ -167,6 +167,79 @@ class TestPriceList(TestCase):
 				self.assertNotIn("price_list", str(other_events))
 
 
+class TestUomRename(TestCase):
+	def rename(self, items):
+		db = MagicMock()
+		with (
+			patch.object(controller.frappe, "db", db),
+			patch.object(controller.frappe, "get_all", return_value=items) as get_all,
+		):
+			controller.mark_uom_items_unsynced(MagicMock(), "after_rename", "Glass", "gls", False)
+
+		self.assertEqual(
+			get_all.call_args.kwargs["filters"],
+			{"parenttype": "Item", "uom": "gls", "custom_is_publish": 1},
+		)
+		for update in db.set_value.call_args_list:
+			self.assertEqual(update.args[2:], ("custom_is_synced", 0))
+			self.assertEqual(update.kwargs, {"update_modified": False})
+		return [update.args[:2] for update in db.set_value.call_args_list]
+
+	def test_hook_is_registered(self):
+		self.assertEqual(
+			hooks.doc_events["UOM"],
+			{"after_rename": f"{controller.__name__}.{controller.mark_uom_items_unsynced.__name__}"},
+		)
+
+	def test_marks_items_and_prices_with_the_new_name(self):
+		self.assertEqual(
+			self.rename(["A", "A"]),
+			[
+				("Item", {"stock_uom": "gls"}),
+				("Item", {"name": ["in", ["A"]]}),
+				("Item Price", {"uom": "gls"}),
+			],
+		)
+
+	def test_no_published_conversion_makes_no_item_list_update(self):
+		self.assertEqual(
+			self.rename([]), [("Item", {"stock_uom": "gls"}), ("Item Price", {"uom": "gls"})]
+		)
+
+
+class TestProductUoms(TestCase):
+	def uoms(self, *rows):
+		item = sync.frappe._dict(
+			name="A",
+			stock_uom="ctn",
+			custom_business_profile="Shop",
+			modified="2027-01-01 00:00:00",
+			uoms=[
+				sync.frappe._dict(
+					uom=uom,
+					conversion_factor=factor,
+					custom_is_publish=publish,
+					custom_allow_online_order=allow_order,
+				)
+				for uom, factor, publish, allow_order in rows
+			],
+		)
+		with patch.object(sync.frappe, "get_all", return_value=[]):
+			return sync.item_to_product(item, None, "USD")["uoms"]
+
+	def test_extra_uom_is_sent_with_the_base_uom(self):
+		self.assertEqual(
+			self.uoms(("box", 0.1, 1, 0), ("pack", 0.005, 0, 1), ("ctn", 1, 0, 0)),
+			[
+				{"uom": "ctn", "conversion_factor": 1, "allow_order": True},
+				{"uom": "box", "conversion_factor": 0.1, "allow_order": False},
+			],
+		)
+
+	def test_no_published_extra_uom_sends_an_empty_list(self):
+		self.assertEqual(self.uoms(("ctn", 1, 1, 1), ("pack", 0.005, 0, 1)), [])
+
+
 class FakeSite:
 	"""In-memory tables behind the few frappe calls that sync_products uses."""
 
@@ -299,12 +372,12 @@ class TestSyncWithoutQueue(TestCase):
 			sync.sync_product_batch(after=job.kwargs["after"], failures=job.kwargs["failures"])
 		return jobs
 
-	def reject(self, *rejected):
+	def reject(self, *rejected, code="P0001"):
 		"""Make Supabase reject every product upload that contains one of these items."""
 
 		def on_upload(table, names):
 			if table == "products" and set(names) & set(rejected):
-				raise APIError({"message": "rejected", "code": "P0001"})
+				raise APIError({"message": "rejected", "code": code})
 
 		self.on_upload = on_upload
 
@@ -453,6 +526,39 @@ class TestSyncWithoutQueue(TestCase):
 		self.enqueue.reset_mock()
 		self.run_jobs()
 		self.assertEqual(self.unsynced(), [])
+
+	def test_rejected_item_does_not_block_its_batch(self):
+		for name in ("A", "B", "C"):
+			self.add_item(name)
+		self.reject("B", code="23514")
+		sync.sync_product_batch(failures=2)
+
+		self.assertEqual(self.uploaded("products"), [["A"], ["C"]])
+		self.assertEqual(self.unsynced(), ["B"])
+		self.assertEqual(self.enqueue.call_args.kwargs["after"], "C")
+		self.assertEqual(self.enqueue.call_args.kwargs["failures"], 0)
+		# The batch, then B alone.
+		self.assertEqual(self.logged(), ["Supabase Product API Error"] * 2)
+
+	def test_batch_with_only_rejected_items_counts_as_one_failure(self):
+		for name in ("A", "B"):
+			self.add_item(name)
+		self.reject("A", "B", code="23514")
+		sync.sync_product_batch()
+
+		self.assertEqual(self.unsynced(), ["A", "B"])
+		self.assertEqual(self.enqueue.call_args.kwargs["failures"], 1)
+		self.assertEqual(self.logged()[-1], "Product Sync Batch Failed")
+
+	def test_login_error_is_not_retried_for_each_item(self):
+		for name in ("A", "B"):
+			self.add_item(name)
+		self.reject("A", "B", code="PGRST301")
+		with patch.object(sync, "_sync_items", wraps=sync._sync_items) as sync_items:
+			sync.sync_product_batch()
+
+		sync_items.assert_called_once_with(["A", "B"])
+		self.assertEqual(self.enqueue.call_args.kwargs["failures"], 1)
 
 	def test_detailed_error_log_is_committed_before_the_rollback(self):
 		self.add_item("A")

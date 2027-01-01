@@ -9,6 +9,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, validate_email_address
 from phonenumbers import NumberParseException, PhoneNumberFormat
+from postgrest.exceptions import APIError
 
 from homeall_ecommerce_integration.controller import is_valid_uuid
 from homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync import init_supabase
@@ -97,10 +98,15 @@ def _log_supabase_error(title: str, operation: str, error: Exception) -> None:
 	message = f"Operation: {operation}\nException type: {type(error).__name__}"
 	if error_code:
 		message += f"\nSupabase error code: {error_code}"
+	# Database errors name the rejected rule. Their details can contain row values, so omit those.
+	if isinstance(error, APIError) and error.message:
+		message += f"\nSupabase error message: {error.message}"
 
+	# Callers throw after logging, and the rollback would discard a directly inserted log.
 	frappe.log_error(
 		title=title,
 		message=message,
+		defer_insert=True,
 	)
 
 

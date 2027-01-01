@@ -7,12 +7,14 @@ from uuid import uuid4
 
 import frappe
 from frappe.tests import IntegrationTestCase, UnitTestCase
+from postgrest.exceptions import APIError
 from supabase_auth.errors import AuthApiError
 
 from homeall_ecommerce_integration.homeall_ecommerce_integration.doctype.app_user.app_user import (
 	DISABLED_AUTH_BAN_DURATION,
 	PROFILE_FIELD_MAP,
 	AppUser,
+	_log_supabase_error,
 	_normalize_cambodian_phone,
 	_normalize_username,
 	reset_app_user_password,
@@ -25,6 +27,21 @@ from homeall_ecommerce_integration.homeall_ecommerce_integration.doctype.app_use
 # Use these module variables to add/remove to/from that list
 EXTRA_TEST_RECORD_DEPENDENCIES = []  # eg. ["User"]
 IGNORE_TEST_RECORD_DEPENDENCIES = ["Customer", "App User Type", "Price List"]
+
+
+class UnitTestAppUserErrorLog(UnitTestCase):
+	def test_database_error_is_kept_after_rollback_without_row_values(self):
+		error = APIError(
+			{"message": "permission denied for function", "code": "42501", "details": "secret", "hint": None}
+		)
+		with patch("frappe.log_error") as log_error:
+			_log_supabase_error("Title", "operation", error)
+
+		log = log_error.call_args.kwargs
+		self.assertTrue(log["defer_insert"])
+		self.assertIn("42501", log["message"])
+		self.assertIn("permission denied for function", log["message"])
+		self.assertNotIn("secret", log["message"])
 
 
 class UnitTestAppUserCreationErrors(UnitTestCase):

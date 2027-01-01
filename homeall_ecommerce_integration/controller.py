@@ -37,6 +37,27 @@ def  update_sync_status(doc: Document, method: str, *args, **kwargs):
         update_translation_status(doc)
 
 
+def mark_uom_items_unsynced(doc: Document, method: str, old: str, new: str, merge: bool = False):
+    """Mark the products and prices of a renamed UOM for the next Supabase sync.
+
+    Frappe updates links with SQL on rename, so the Item and Item Price hooks do not run.
+    after_rename runs after that update: the records already have the new name.
+    """
+    frappe.db.set_value("Item", {"stock_uom": new}, "custom_is_synced", 0, update_modified=False)
+
+    items = set(frappe.get_all(
+        "UOM Conversion Detail",
+        filters={"parenttype": "Item", "uom": new, "custom_is_publish": 1},
+        pluck="parent",
+    ))
+    if items:
+        frappe.db.set_value(
+            "Item", {"name": ["in", list(items)]}, "custom_is_synced", 0, update_modified=False
+        )
+
+    frappe.db.set_value("Item Price", {"uom": new}, "custom_is_synced", 0, update_modified=False)
+
+
 def update_translation_status(doc: Document):
     """Link translation rows to their parent's Supabase ID and mark them for sync."""
     if not doc.get("custom_supabase_id"):

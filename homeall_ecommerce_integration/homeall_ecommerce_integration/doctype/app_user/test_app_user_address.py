@@ -7,9 +7,11 @@ from uuid import uuid4
 
 import frappe
 from frappe.tests import IntegrationTestCase, UnitTestCase
+from postgrest.exceptions import APIError
 
 from homeall_ecommerce_integration.controller import is_valid_uuid
 from homeall_ecommerce_integration.homeall_ecommerce_integration.doctype.app_user.app_user_address import (
+	_log_error,
 	_validate_remote_price_list,
 	delete_user_address,
 	get_user_addresses,
@@ -50,24 +52,26 @@ class FakeQuery:
 			rows = [{"id": price_list_id}] if price_list_id in self.supabase.price_list_ids else []
 			return SimpleNamespace(data=rows)
 
-		if self.operation == "insert":
+		if self.operation in ("insert", "upsert"):
 			rows = [dict(row) for row in self.payload]
-			for row in rows:
-				self.supabase.addresses[row["id"]] = row
-		elif self.operation == "upsert":
-			rows = [dict(row) for row in self.payload]
-			for row in rows:
-				self.supabase.addresses[row["id"]] = row
+			self.supabase.write_addresses(rows)
+		elif self.operation == "update":
+			rows = [{**row, **self.payload} for row in self.matching_addresses()]
+			self.supabase.write_addresses(rows)
 		elif self.operation == "delete":
-			rows = []
-			for address_id, row in list(self.supabase.addresses.items()):
-				if all(row.get(fieldname) == value for fieldname, value in self.filters):
-					rows.append(self.supabase.addresses.pop(address_id))
+			rows = [self.supabase.addresses.pop(row["id"]) for row in self.matching_addresses()]
 		else:
-			rows = []
+			rows = self.matching_addresses()
 
 		self.supabase.operations.append((self.operation, self.table_name, self.payload, self.filters))
 		return SimpleNamespace(data=rows)
+
+	def matching_addresses(self):
+		return [
+			row
+			for row in self.supabase.addresses.values()
+			if all(row.get(fieldname) == value for fieldname, value in self.filters)
+		]
 
 
 class FakeTable:
@@ -84,6 +88,9 @@ class FakeTable:
 	def upsert(self, rows, on_conflict=None):
 		return FakeQuery(self.supabase, self.table_name, "upsert", rows)
 
+	def update(self, values):
+		return FakeQuery(self.supabase, self.table_name, "update", values)
+
 	def delete(self):
 		return FakeQuery(self.supabase, self.table_name, "delete")
 
@@ -98,6 +105,46 @@ class FakeSupabase:
 
 	def table(self, table_name):
 		return FakeTable(self, table_name)
+
+	def write_addresses(self, rows):
+		"""Apply one statement, checking user_addresses_one_default_idx on every row like Postgres."""
+		addresses = dict(self.addresses)
+		for row in rows:
+			addresses[row["id"]] = row
+			defaults = [
+				item for item in addresses.values() if item["user_id"] == row["user_id"] and item["is_default"]
+			]
+			if len(defaults) > 1:
+				raise APIError(
+					{
+						"message": 'duplicate key value violates unique constraint "user_addresses_one_default_idx"',
+						"code": "23505",
+						"details": f"Key (user_id)=({row['user_id']}) already exists.",
+						"hint": None,
+					}
+				)
+		self.addresses = addresses
+
+
+class UnitTestAppUserAddressErrorLog(UnitTestCase):
+	def test_database_error_is_kept_after_rollback_without_row_values(self):
+		error = APIError(
+			{"message": "violates unique constraint", "code": "23505", "details": "secret", "hint": None}
+		)
+		with patch("frappe.log_error") as log_error:
+			_log_error("Title", "operation", error)
+
+		log = log_error.call_args.kwargs
+		self.assertTrue(log["defer_insert"])
+		self.assertIn("23505", log["message"])
+		self.assertIn("violates unique constraint", log["message"])
+		self.assertNotIn("secret", log["message"])
+
+	def test_other_errors_stay_redacted(self):
+		with patch("frappe.log_error") as log_error:
+			_log_error("Title", "operation", RuntimeError("secret"))
+
+		self.assertNotIn("secret", log_error.call_args.kwargs["message"])
 
 
 class UnitTestAppUserAddressPriceList(UnitTestCase):
@@ -263,6 +310,80 @@ class IntegrationTestAppUserAddress(IntegrationTestCase):
 		first_doc = frappe.get_doc("Address", first["name"])
 		self.assertEqual(first_doc.is_shipping_address, 1)
 		self.assertTrue(self.supabase.addresses[first["supabase_id"]]["is_default"])
+
+	def add_app_address(self, **updates):
+		"""Add an address that exists in Supabase but not in ERP."""
+		address_id = str(uuid4())
+		self.supabase.addresses[address_id] = {
+			"id": address_id,
+			"user_id": self.app_user.name,
+			"label": "Added in the app",
+			"is_default": True,
+			**updates,
+		}
+		return address_id
+
+	def default_ids(self):
+		return [address_id for address_id, row in self.supabase.addresses.items() if row["is_default"]]
+
+	def test_first_erp_address_keeps_default_set_in_app(self):
+		app_address = self.add_app_address()
+		created = self.save()["address"]
+
+		self.assertFalse(created["is_default"])
+		self.assertIn(created["supabase_id"], self.supabase.addresses)
+		self.assertEqual(self.default_ids(), [app_address])
+
+	def test_ticking_default_replaces_default_set_in_app(self):
+		app_address = self.add_app_address()
+		created = self.save(self.values(is_default=1))["address"]
+
+		self.assertTrue(created["is_default"])
+		self.assertEqual(self.default_ids(), [created["supabase_id"]])
+		self.assertIn(app_address, self.supabase.addresses)
+
+	def test_editing_outdated_default_keeps_default_set_in_app(self):
+		created = self.save()["address"]
+		self.supabase.addresses[created["supabase_id"]]["is_default"] = False
+		app_address = self.add_app_address()
+
+		# The form still shows this address as the default.
+		updated = self.save(self.values(label="Warehouse", is_default=1), created["name"])["address"]
+
+		self.assertEqual(updated["label"], "Warehouse")
+		self.assertFalse(updated["is_default"])
+		self.assertEqual(self.default_ids(), [app_address])
+
+	def test_edit_can_move_default_in_both_directions(self):
+		first = self.save(self.values(label="Home"))["address"]
+		second = self.save(self.values(label="Office"))["address"]
+
+		self.save(self.values(label="Office", is_default=1), second["name"])
+		self.assertEqual(self.default_ids(), [second["supabase_id"]])
+
+		self.save(self.values(label="Office", is_default=0), second["name"])
+		self.assertEqual(self.default_ids(), [first["supabase_id"]])
+
+	def test_deleting_erp_address_keeps_default_set_in_app(self):
+		app_address = self.add_app_address()
+		first = self.save(self.values(label="Home"))["address"]
+		self.save(self.values(label="Office"))
+
+		with patch(self.INIT_SUPABASE, return_value=self.supabase):
+			result = delete_user_address(self.app_user.name, first["name"])
+
+		self.assertEqual(self.default_ids(), [app_address])
+		self.assertFalse(any(address["is_default"] for address in result["addresses"]))
+
+	def test_failed_save_restores_default_set_in_app(self):
+		app_address = self.add_app_address()
+		self.supabase.fail_operations.add("insert")
+
+		with patch("frappe.log_error"), self.assertRaises(frappe.ValidationError):
+			self.save(self.values(is_default=1))
+
+		self.assertEqual(self.default_ids(), [app_address])
+		self.assertEqual(list(self.supabase.addresses), [app_address])
 
 	def test_missing_required_field_fails_before_supabase(self):
 		with patch(self.INIT_SUPABASE, return_value=self.supabase) as init_supabase:
