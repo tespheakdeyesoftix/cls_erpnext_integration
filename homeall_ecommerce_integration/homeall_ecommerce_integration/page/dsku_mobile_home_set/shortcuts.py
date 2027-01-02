@@ -9,9 +9,11 @@ from frappe import _
 from homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.fn_sync_to_supabase import init_supabase
 from homeall_ecommerce_integration.homeall_ecommerce_integration.page.dsku_mobile_home_set.dsku_mobile_home_set import (
     ITEM_LANGUAGES,
+    _build_action,
     _date,
     _item_id,
     _json,
+    _map_action,
 )
 
 
@@ -21,12 +23,14 @@ SHORTCUT_OPTIONS = {
         "soft_tiles": "Soft tiles",
         "brand_circle": "Brand circles",
         "spotlight": "Spotlight",
+        "mini_poster": "Mini poster",
         "compact_row": "Compact rows",
     },
 }
 
 
-TITLE_FONT_SIZE = 13
+# Suggested by the page when a shortcut has no title font size yet; never saved on its own.
+DEFAULT_TITLE_FONT_SIZE = 13
 
 
 OPTION_COLUMNS = {
@@ -38,12 +42,16 @@ NUMBER_COLUMNS = {
     "tileHeight": "tile_height",
     "rowCount": "row_count",
     "columnCount": "column_count",
+    "fontSize": "title_font_size",
 }
 COLOR_COLUMNS = {"backgroundColor": "background_color"}
 DATE_COLUMNS = {"startDate": "starts_at", "endDate": "ends_at"}
 
 # Item localization keys the page edits; the others (accessibility_text) are kept as stored.
 ITEM_TEXT_KEYS = ("label", "image_url")
+
+# Page fields of an item's `action`: what a tap on it opens. The rules are the ones of banner items.
+ITEM_ACTION_KEYS = ("actionType", "actionUrl", "openIn")
 
 CONFLICT = "This shortcut was changed by someone else. Refresh to load the latest version."
 
@@ -52,6 +60,7 @@ def _map_item(item: dict, index: int) -> dict:
         "id": _item_id(item, index),
         "internalName": item.get("internal_name") or "",
         "published": bool(item.get("is_publish", True)),
+        **_map_action(item),
         "localizations": _json(item.get("localizations"), {}) or {},
     }
 
@@ -75,7 +84,6 @@ def map_shortcut(row: dict) -> dict:
         },
         **{key: _date(row.get(column)) for key, column in DATE_COLUMNS.items()},
         "published": bool(row.get("is_publish")),
-        "fontSize": row.get("title_font_size"),
         "updatedAt": row.get("updated_at"),
         "items": [_map_item(item, i) for i, item in enumerate(_json(row.get("items"), []) or [])],
     }
@@ -89,7 +97,7 @@ def get_shortcuts() -> dict:
     return {
         "shortcuts": [map_shortcut(row) for row in rows],
         "options": SHORTCUT_OPTIONS,
-        "fontSize": TITLE_FONT_SIZE,
+        "defaultFontSize": DEFAULT_TITLE_FONT_SIZE,
     }
 
 
@@ -120,20 +128,33 @@ def _apply_localizations(stored: dict, change: dict) -> dict:
     return merged
 
 
+def _apply_action(item: dict, change: dict, position: int) -> dict | None:
+    """The `action` to store for an item whose tap action was edited."""
+
+    def fail(message: str):
+        frappe.throw(_("Item {0}: {1}").format(position, message))
+
+    edited = {key: change[key] for key in ITEM_ACTION_KEYS if key in change}
+    return _build_action({**_map_action(item), **edited}, fail)
+
+
 def _merge_items(stored_items: list, changes: list) -> list:
-    """`changes` holds only the edited items, as {id, localizations: {lang: {...}}}.
-    Order, and items that are not in it, stay as stored."""
+    """`changes` holds only the edited items, as {id, localizations: {lang: {...}}, actionType, actionUrl, openIn}
+    with only the changed parts. Order, and items that are not in it, stay as stored."""
     if not isinstance(changes, list):
         frappe.throw(_("Items must be a list"))
     items = copy.deepcopy(stored_items)
-    by_id = {_item_id(item, i): item for i, item in enumerate(items)}
+    by_id = {_item_id(item, i): (i + 1, item) for i, item in enumerate(items)}
     for change in changes:
-        item = by_id.get(str(change.get("id"))) if isinstance(change, dict) else None
-        if item is None:
+        found = by_id.get(str(change.get("id"))) if isinstance(change, dict) else None
+        if found is None:
             frappe.throw(_(CONFLICT))
+        position, item = found
         item["localizations"] = _apply_localizations(
             _json(item.get("localizations"), {}) or {}, change.get("localizations") or {}
         )
+        if any(key in change for key in ITEM_ACTION_KEYS):
+            item["action"] = _apply_action(item, change, position)
     return items
 
 
@@ -204,8 +225,6 @@ def build_shortcut_update(row: dict, changes: dict) -> dict:
     if "items" in changes:
         update["items"] = _merge_items(_json(row.get("items"), []) or [], changes["items"])
 
-    if update and "title_font_size" in row:
-        update["title_font_size"] = TITLE_FONT_SIZE
     return update
 
 

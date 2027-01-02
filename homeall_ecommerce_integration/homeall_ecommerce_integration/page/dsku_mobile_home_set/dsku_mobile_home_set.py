@@ -134,12 +134,11 @@ def _local_time(value) -> str:
 	return datetime.fromisoformat(value).astimezone(TIME_ZONE).strftime("%Y-%m-%dT%H:%M") if value else ""
 
 
-def _map_item(item: dict, index: int) -> dict:
-	"""Map one entry of `banners.items` to the JSON the page edits.
+def _map_action(item: dict) -> dict:
+	"""The page fields of an item's `action` (banner and shortcut items).
 
-	Keys of the schema before `fixed_banner_styles` (title, subtitle, cta_label, focal point, show_title) are
-	left out, so they are gone once the item is edited and saved. An old "url" action is a "web" action now.
-	Other old actions have no successor: `actionType` is then empty and `oldAction` says what it was.
+	An old "url" action is a "web" action now. Other old actions have no successor: `actionType` is then empty
+	and `oldAction` says what it was.
 	"""
 	action = _json(item.get("action"), None) or {}
 	action_type = str(action.get("type") or "none").lower()
@@ -147,16 +146,27 @@ def _map_item(item: dict, index: int) -> dict:
 		action_type = "web"
 	url = action.get("url") or ""
 	known = action_type in ACTION_TYPES
+	return {
+		"actionType": action_type if known else "",
+		"actionUrl": url if known else "",
+		"openIn": action.get("open_in") or OPEN_IN[0],
+		"oldAction": "" if known else f"{action_type}: {url}",
+	}
+
+
+def _map_item(item: dict, index: int) -> dict:
+	"""Map one entry of `banners.items` to the JSON the page edits.
+
+	Keys of the schema before `fixed_banner_styles` (title, subtitle, cta_label, focal point, show_title) are
+	left out, so they are gone once the item is edited and saved.
+	"""
 	localizations = _json(item.get("localizations"), {}) or {}
 	return {
 		"id": _item_id(item, index),
 		"internalName": item.get("internal_name") or "",
 		"published": bool(item.get("is_publish")),
 		"showAds": bool(item.get("show_ads")),
-		"actionType": action_type if known else "",
-		"actionUrl": url if known else "",
-		"openIn": action.get("open_in") or OPEN_IN[0],
-		"oldAction": "" if known else f"{action_type}: {url}",
+		**_map_action(item),
 		"localizations": {
 			lang: {key: (localizations[lang] or {}).get(key) or "" for key in LOC_KEYS}
 			for lang in ITEM_LANGUAGES

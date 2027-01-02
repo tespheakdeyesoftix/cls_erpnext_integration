@@ -1,5 +1,6 @@
 import { computed, ref } from "vue";
 import { MAX_BANNER_ITEMS, TITLE_LANGUAGES } from "./data";
+import { ACTION_FIELDS, actionErrors } from "./itemAction";
 import { uploadImage as sendImage } from "./uploadImage";
 import { clone } from "./utils";
 
@@ -24,22 +25,9 @@ const ITEM_FIELDS = [
 	"internalName",
 	"published",
 	"showAds",
-	"actionType",
-	"actionUrl",
-	"openIn",
+	...ACTION_FIELDS,
 	"localizations",
 ];
-
-const LINK_RULES = {
-	deeplink: {
-		pattern: /^(dsku|homeall):\/\/\S+$/,
-		message: () => __("Enter a link that starts with dsku:// or homeall://"),
-	},
-	web: {
-		pattern: /^https:\/\/[^\s/]\S*$/i,
-		message: () => __("Enter a link that starts with https://"),
-	},
-};
 
 let seq = 0;
 const newId = () => `bni-new-${Date.now()}-${++seq}`;
@@ -88,9 +76,7 @@ function itemErrors(item, others) {
 	if (item.published && !item.localizations.en.image_url) {
 		out.en = __("Add an English main image before publishing this item");
 	}
-	const rule = LINK_RULES[item.actionType];
-	if (!item.actionType) out.actionType = __("Choose a tap action");
-	else if (rule && !rule.pattern.test(item.actionUrl.trim())) out.actionUrl = rule.message();
+	Object.assign(out, actionErrors(item));
 
 	const name = item.internalName.trim();
 	if (name && others.some((other) => other.internalName.trim() === name)) {

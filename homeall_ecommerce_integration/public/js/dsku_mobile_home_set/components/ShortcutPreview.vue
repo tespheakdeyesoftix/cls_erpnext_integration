@@ -6,7 +6,7 @@ import { TITLE_LANGUAGES } from "../data";
 // `shortcut` is the unsaved draft, so every edit shows here at once.
 const props = defineProps({
 	shortcut: { type: Object, required: true },
-	fontSize: { type: Number, required: true },
+	defaultFontSize: { type: Number, required: true },
 });
 
 const lang = ref("en");
@@ -58,7 +58,8 @@ const tileStyle = computed(() => {
 		maxWidth: px(props.shortcut.tileWidth || null, 200),
 		minHeight: px(props.shortcut.tileHeight || null),
 		padding: px(style.value.tilePadding),
-		fontSize: px(props.fontSize),
+		// Empty while it is being typed, or when none is stored.
+		fontSize: px(props.shortcut.fontSize || props.defaultFontSize),
 		textAlign: align === "flex-start" ? "left" : align === "flex-end" ? "right" : "center",
 	};
 });

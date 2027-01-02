@@ -23,6 +23,7 @@ const SELECTS = [
 	},
 ];
 const NUMBERS = [
+	{ key: "fontSize", label: "Title font size" },
 	{ key: "tileWidth", label: "Tile width" },
 	{ key: "tileHeight", label: "Tile height" },
 	{ key: "rowCount", label: "Rows" },
@@ -35,7 +36,7 @@ const saved = computed(() => props.store.saved.value);
 const selects = computed(() => SELECTS.filter(({ key }) => key in saved.value));
 const numbers = computed(() => NUMBERS.filter(({ key }) => key in saved.value));
 const errors = computed(() => props.store.errors.value);
-const fontSize = computed(() => props.store.fontSize.value);
+const defaultFontSize = computed(() => props.store.defaultFontSize.value);
 const publishedCount = computed(() => draft.value.items.filter((i) => i.published).length);
 
 // A stored value the server does not list yet stays selectable.
@@ -115,14 +116,6 @@ function choices({ key, column }) {
 						</span>
 					</label>
 
-					<label class="dmh-field">
-						<span class="dmh-field__label">{{ __("Title font size") }}</span>
-						<input :value="fontSize" class="dmh-input" type="number" readonly />
-						<span v-if="saved.fontSize !== fontSize" class="dmh-field__help">
-							{{ __("Currently {0}. Saving changes it to {1}.", [saved.fontSize ?? "—", fontSize]) }}
-						</span>
-					</label>
-
 					<label v-for="number in numbers" :key="number.key" class="dmh-field">
 						<span class="dmh-field__label">{{ __(number.label) }}</span>
 						<input
@@ -132,8 +125,17 @@ function choices({ key, column }) {
 							type="number"
 							min="1"
 							step="1"
+							:placeholder="number.key === 'fontSize' ? defaultFontSize : undefined"
 						/>
 						<span v-if="errors[number.key]" class="dmh-field__error">{{ errors[number.key] }}</span>
+					</label>
+
+					<label v-if="!('fontSize' in saved)" class="dmh-field">
+						<span class="dmh-field__label">{{ __("Title font size") }}</span>
+						<input class="dmh-input" type="number" disabled />
+						<span class="dmh-field__help">
+							{{ __("Cannot be edited: the title_font_size column is missing in Supabase.") }}
+						</span>
 					</label>
 
 					<div class="dmh-field dmh-field--full dmh-toggles">
@@ -174,7 +176,7 @@ function choices({ key, column }) {
 						:key="item.id"
 						:item="item"
 						:index="index"
-						:error="errors.items[item.id]"
+						:errors="errors.items[item.id] || {}"
 						:upload="store.uploadImage"
 					/>
 				</ol>
@@ -182,7 +184,7 @@ function choices({ key, column }) {
 		</div>
 
 		<aside class="dmh-form__preview">
-			<ShortcutPreview :shortcut="draft" :font-size="fontSize" />
+			<ShortcutPreview :shortcut="draft" :default-font-size="defaultFontSize" />
 		</aside>
 	</div>
 </template>

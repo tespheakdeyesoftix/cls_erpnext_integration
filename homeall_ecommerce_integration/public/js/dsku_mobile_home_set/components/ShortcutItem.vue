@@ -1,5 +1,6 @@
 <script setup>
 import { computed, reactive, ref } from "vue";
+import ActionFields from "./ActionFields.vue";
 import AppIcon from "./AppIcon.vue";
 import { TITLE_LANGUAGES } from "../data";
 
@@ -7,11 +8,12 @@ import { TITLE_LANGUAGES } from "../data";
 const props = defineProps({
 	item: { type: Object, required: true },
 	index: { type: Number, required: true },
-	error: { type: String, default: "" },
+	errors: { type: Object, required: true },
 	upload: { type: Function, required: true },
 });
 
 const open = ref(false);
+const hasErrors = computed(() => Object.keys(props.errors).length > 0);
 const bodyId = computed(() => `dmh-shortcut-${props.item.id}`);
 const lang = ref("en");
 const loc = computed(() => props.item.localizations[lang.value]);
@@ -40,7 +42,7 @@ async function onFile(event) {
 </script>
 
 <template>
-	<li class="dmh-item" :class="{ 'is-unpublished': !item.published, 'is-open': open, 'has-errors': error }">
+	<li class="dmh-item" :class="{ 'is-unpublished': !item.published, 'is-open': open, 'has-errors': hasErrors }">
 		<div class="dmh-item__bar">
 			<button type="button" class="dmh-item__toggle" :aria-expanded="open" :aria-controls="bodyId" @click="open = !open">
 				<AppIcon name="expand" :size="20" class="dmh-item__chevron" />
@@ -50,7 +52,7 @@ async function onFile(event) {
 					<AppIcon v-else name="image" :size="16" />
 				</span>
 				<strong class="dmh-item__name">{{ name }}</strong>
-				<span v-if="error" class="dmh-status dmh-status--error">{{ __("Needs attention") }}</span>
+				<span v-if="hasErrors" class="dmh-status dmh-status--error">{{ __("Needs attention") }}</span>
 				<span v-if="!item.published" class="dmh-status dmh-status--draft">{{ __("Draft") }}</span>
 			</button>
 		</div>
@@ -62,7 +64,7 @@ async function onFile(event) {
 					:key="l.code"
 					type="button"
 					:aria-pressed="lang === l.code"
-					:class="{ 'is-active': lang === l.code, 'has-error': l.code === 'en' && error }"
+					:class="{ 'is-active': lang === l.code, 'has-error': errors[l.code] }"
 					@click="lang = l.code"
 				>
 					{{ __(l.label) }}<template v-if="l.code === 'en'"> *</template>
@@ -77,8 +79,8 @@ async function onFile(event) {
 				<div class="dmh-shortcut-edit__fields">
 					<label class="dmh-field" :lang="lang">
 						<span class="dmh-field__label">{{ __("Text") }}</span>
-						<input v-model="loc.label" class="dmh-input" :class="{ 'is-invalid': lang === 'en' && error }" type="text" />
-						<span v-if="lang === 'en' && error" class="dmh-field__error">{{ error }}</span>
+						<input v-model="loc.label" class="dmh-input" :class="{ 'is-invalid': errors[lang] }" type="text" />
+						<span v-if="errors[lang]" class="dmh-field__error">{{ errors[lang] }}</span>
 					</label>
 					<div class="dmh-item__upload">
 						<label class="dmh-btn dmh-btn--outline dmh-btn--sm dmh-upload" :class="{ 'is-busy': uploadState.busy }">
@@ -105,6 +107,10 @@ async function onFile(event) {
 						<span v-if="uploadState.error" class="dmh-field__error" role="alert">{{ uploadState.error }}</span>
 					</div>
 				</div>
+			</div>
+
+			<div class="dmh-fields dmh-item__shared">
+				<ActionFields :item="item" :errors="errors" />
 			</div>
 		</div>
 	</li>

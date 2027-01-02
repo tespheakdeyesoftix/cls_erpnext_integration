@@ -77,12 +77,13 @@ class TestShortcuts(UnitTestCase):
 			"tileHeight": 104,
 			"rowCount": 1,
 			"columnCount": 5,
+			"fontSize": 16,
 			"startDate": "2026-12-01",
 			"endDate": "2026-12-31",
 			"published": True,
 		}
 		before = page.map_shortcut(ROW)
-		self.assertEqual(set(changes), set(before) - {"id", "fontSize", "updatedAt", "style", "items"})
+		self.assertEqual(set(changes), set(before) - {"id", "updatedAt", "style", "items"})
 		result, _columns = self.save(changes)
 		for key, value in changes.items():
 			with self.subTest(key=key):
@@ -90,7 +91,7 @@ class TestShortcuts(UnitTestCase):
 				self.assertEqual(result[key], value)
 
 	def test_every_style_is_accepted(self):
-		for style in ("soft_tiles", "brand_circle", "spotlight", "compact_row"):
+		for style in ("soft_tiles", "brand_circle", "spotlight", "mini_poster", "compact_row"):
 			with self.subTest(style=style):
 				self.assertEqual(self.save({"displayStyle": style})[1]["style"], style)
 
@@ -113,7 +114,15 @@ class TestShortcuts(UnitTestCase):
 		select.assert_called_once_with("*")
 		shortcut = result["shortcuts"][0]
 		self.assertEqual((shortcut["name"], shortcut["tileHeight"]), (ROW["name"], ROW["tile_height"]))
-		hidden = {"presentation", "displayStyle", "backgroundColor", "showBorder", "tileWidth", "rowCount"}
+		hidden = {
+			"presentation",
+			"displayStyle",
+			"backgroundColor",
+			"showBorder",
+			"tileWidth",
+			"rowCount",
+			"fontSize",
+		}
 		self.assertFalse(hidden & shortcut.keys())
 		# A page opened before the columns were deleted can still send them.
 		old_page = {
@@ -124,15 +133,21 @@ class TestShortcuts(UnitTestCase):
 			"backgroundColor": "#1D5B15",
 			"showBorder": True,
 			"tileWidth": 80,
+			"fontSize": 16,
 		}
 		self.assertIsNone(self.save(old_page, row=row)[1])
 		columns = self.save({**old_page, "title": "New"}, row=row)[1]
 		self.assertEqual(set(columns), {"label", "updated_at"})
 
-	def test_font_size_is_always_13(self):
-		result, columns = self.save({"title": "New"})
-		self.assertEqual(set(columns), {"label", "title_font_size", "updated_at"})
-		self.assertEqual((columns["title_font_size"], result["fontSize"]), (13, 13))
+	def test_font_size_is_saved_only_when_changed(self):
+		result, columns = self.save({"fontSize": 18})
+		self.assertEqual(set(columns), {"title_font_size", "updated_at"})
+		self.assertEqual((columns["title_font_size"], result["fontSize"]), (18, 18))
+		for stored in (11, None):
+			with self.subTest(stored=stored):
+				result, columns = self.save({"title": "New"}, row={**ROW, "title_font_size": stored})
+				self.assertEqual(set(columns), {"label", "updated_at"})
+				self.assertEqual(result["fontSize"], stored)
 
 	def test_item_edit_keeps_everything_else(self):
 		change = {"id": "item-2", "localizations": {"en": {"label": " IKEA "}, "km": {"label": ""}}}
@@ -142,6 +157,39 @@ class TestShortcuts(UnitTestCase):
 		expected["localizations"]["en"]["label"] = "IKEA"
 		del expected["localizations"]["km"]  # nothing left in it
 		self.assertEqual(second, expected)
+
+	def test_item_action_is_loaded(self):
+		def load(action):
+			item = page.map_shortcut({**ROW, "items": [{**ITEM, "action": action}]})["items"][0]
+			return item["actionType"], item["actionUrl"], item["openIn"]
+
+		self.assertEqual(load(ITEM["action"]), ("web", "https://example.com", "webview"))
+		self.assertEqual(
+			load({"type": "deeplink", "url": "homeall://categories"}),
+			("deeplink", "homeall://categories", "webview"),
+		)
+		self.assertEqual(load(None), ("none", "", "webview"))
+
+	def test_item_action_is_saved(self):
+		for change, action in (
+			(
+				{"actionType": "deeplink", "actionUrl": " homeall://categories "},
+				{"type": "deeplink", "url": "homeall://categories"},
+			),
+			({"openIn": "external_browser"}, {**ITEM["action"], "open_in": "external_browser"}),
+			({"actionUrl": "https://a.com"}, {**ITEM["action"], "url": "https://a.com"}),
+			({"actionType": "none", "actionUrl": ""}, None),
+		):
+			with self.subTest(change=change):
+				first, second = self.save({"items": [{"id": "item-2", **change}]})[1]["items"]
+				self.assertEqual(first, ITEM)
+				self.assertEqual(second, {**ROW["items"][1], "action": action})
+
+	def test_odd_stored_action_does_not_block_a_text_edit(self):
+		action = {"type": "web", "url": "http://example.com"}
+		row = {**ROW, "items": [{**ITEM, "action": action}]}
+		change = {"id": "item-1", "localizations": {"en": {"label": "IKEA"}}}
+		self.assertEqual(self.save({"items": [change]}, row=row)[1]["items"][0]["action"], action)
 
 	def test_no_changes_write_nothing(self):
 		self.assertIsNone(self.save({})[1])
@@ -162,12 +210,22 @@ class TestShortcuts(UnitTestCase):
 			{"tileHeight": ""},
 			{"rowCount": 1.5},
 			{"columnCount": True},
+			{"fontSize": 0},
+			{"fontSize": 13.5},
+			{"fontSize": ""},
 			{"startDate": "soon"},
 			{"startDate": "2026-12-31", "endDate": "2026-12-01"},
 			{"items": [{"id": "missing"}]},
 			item(fr={"label": "Bonjour"}),
 			item(en={"label": "", "image_url": ""}),
 			item(en={"image_url": "javascript:alert(1)"}),
+			{"items": [{"id": "item-1", "actionType": "phone"}]},
+			{"items": [{"id": "item-1", "actionType": "deeplink"}]},  # still has the web link
+			{"items": [{"id": "item-1", "actionType": "deeplink", "actionUrl": "homeall://"}]},
+			{"items": [{"id": "item-1", "actionUrl": ""}]},
+			{"items": [{"id": "item-1", "actionUrl": "http://example.com"}]},
+			{"items": [{"id": "item-1", "actionUrl": "javascript:alert(1)"}]},
+			{"items": [{"id": "item-1", "openIn": "popup"}]},
 		):
 			with self.subTest(change=change), self.assertRaises(frappe.ValidationError):
 				self.save(change)

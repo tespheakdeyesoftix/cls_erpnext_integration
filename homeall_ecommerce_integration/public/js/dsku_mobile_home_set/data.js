@@ -43,7 +43,7 @@ export const BANNER_STYLES = [
 
 export const MAX_BANNER_ITEMS = 20;
 
-// What a tap on a banner item does.
+// What a tap on a banner or shortcut item does.
 export const ACTION_TYPES = [
 	{ value: "none", label: "None" },
 	{ value: "deeplink", label: "Deep link" },

@@ -1,5 +1,6 @@
 import { computed, ref } from "vue";
 import { TITLE_LANGUAGES } from "./data";
+import { ACTION_FIELDS, actionErrors } from "./itemAction";
 import { uploadImage as sendImage } from "./uploadImage";
 import { clone } from "./utils";
 
@@ -20,11 +21,12 @@ const FIELDS = [
 	"tileHeight",
 	"rowCount",
 	"columnCount",
+	"fontSize",
 	"startDate",
 	"endDate",
 	"published",
 ];
-const NUMBER_FIELDS = ["tileWidth", "tileHeight", "rowCount", "columnCount"];
+const NUMBER_FIELDS = ["tileWidth", "tileHeight", "rowCount", "columnCount", "fontSize"];
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -47,22 +49,26 @@ function normalize(shortcut) {
 	return shortcut;
 }
 
-// Only what changed since the last load/save; items carry only their changed languages.
+// Only what changed since the last load/save; items carry only their changed languages and action fields.
 export function changes(saved, draft) {
 	const out = {};
 	for (const field of FIELDS) {
 		if (!same(draft[field], saved[field])) out[field] = draft[field];
 	}
 	const items = draft.items
-		.map((item, i) => ({
-			id: item.id,
-			localizations: Object.fromEntries(
-				Object.entries(item.localizations).filter(
-					([code, loc]) => !same(loc, saved.items[i].localizations[code])
-				)
-			),
-		}))
-		.filter((item) => Object.keys(item.localizations).length);
+		.map((item, i) => {
+			const old = saved.items[i];
+			const change = { id: item.id };
+			const localizations = Object.entries(item.localizations).filter(
+				([code, loc]) => !same(loc, old.localizations[code])
+			);
+			if (localizations.length) change.localizations = Object.fromEntries(localizations);
+			for (const field of ACTION_FIELDS) {
+				if (!same(item[field], old[field])) change[field] = item[field];
+			}
+			return change;
+		})
+		.filter((change) => Object.keys(change).length > 1);
 	if (items.length) out.items = items;
 	return out;
 }
@@ -70,7 +76,7 @@ export function changes(saved, draft) {
 export function useShortcuts() {
 	const list = ref([]);
 	const options = ref({});
-	const fontSize = ref(13);
+	const defaultFontSize = ref(13);
 	const saved = ref(null); // the open shortcut as stored; null while the list is shown
 	const draft = ref(null);
 	const loading = ref(false);
@@ -98,7 +104,7 @@ export function useShortcuts() {
 			const { message } = await frappe.call({ method: `${MODULE}.get_shortcuts` });
 			list.value = message.shortcuts.map(normalize);
 			options.value = message.options;
-			fontSize.value = message.fontSize;
+			defaultFontSize.value = message.defaultFontSize;
 			loaded.value = true;
 			// Show the open shortcut's new version, unless it was edited while loading.
 			if (draft.value && JSON.stringify(draft.value) === before) open(draft.value.id);
@@ -137,10 +143,15 @@ export function useShortcuts() {
 			out.endDate = __("End date is before start date");
 		}
 		d.items.forEach((item, i) => {
+			const old = s.items[i];
+			if (same(item, old)) return;
+			const found = {};
 			const { label, image_url } = item.localizations.en;
-			if (!same(item, s.items[i]) && !label.trim() && !image_url) {
-				out.items[item.id] = __("Add an English text or icon");
+			if (!label.trim() && !image_url) found.en = __("Add an English text or icon");
+			if (ACTION_FIELDS.some((field) => !same(item[field], old[field]))) {
+				Object.assign(found, actionErrors(item));
 			}
+			if (Object.keys(found).length) out.items[item.id] = found;
 		});
 		return out;
 	});
@@ -192,7 +203,7 @@ export function useShortcuts() {
 	return {
 		list,
 		options,
-		fontSize,
+		defaultFontSize,
 		draft,
 		saved,
 		dirty,
