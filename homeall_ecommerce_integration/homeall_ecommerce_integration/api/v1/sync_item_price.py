@@ -128,7 +128,11 @@ def sync_to_supabase(name: str=None,batch_size: int = 100):
                 from homeall_ecommerce_integration.homeall_ecommerce_integration.api.v1.sync import sync_price_list                
                 sync_price_list(name=result.price_list)
                  
-            product_supabase_id = frappe.db.get_value("Item", {"name": doc.item_code, "custom_is_synced": 1}, "custom_supabase_id") 
+            product_supabase_id = frappe.db.get_value(
+                "Item",
+                {"name": doc.item_code, "custom_is_synced": 1, "disabled": 0},
+                "custom_supabase_id",
+            )
             if not product_supabase_id:
                 return {
                     "success": False,
@@ -179,9 +183,14 @@ def sync_to_supabase(name: str=None,batch_size: int = 100):
     for i in range(0, len(record_names), batch_size):
         batch_names = record_names[i:i + batch_size]    
         data_list = []
+        synced_names = []
         for record_name in batch_names:
             doc = frappe.get_doc("Item Price", record_name)
-            product_supabase_id = frappe.db.get_value("Item", {"name": doc.item_code, "custom_is_synced": 1}, "custom_supabase_id") 
+            product_supabase_id = frappe.db.get_value(
+                "Item",
+                {"name": doc.item_code, "custom_is_synced": 1, "disabled": 0},
+                "custom_supabase_id",
+            )
             if not product_supabase_id:
                 continue  # Skip if the item does not have a Supabase ID
                 
@@ -204,10 +213,11 @@ def sync_to_supabase(name: str=None,batch_size: int = 100):
             doc.supabase_product_id = product_supabase_id
             data = prepare_record(doc)
             data_list.append(data)
+            synced_names.append(record_name)
             
         synced_count = upsert_records(
             data_list=data_list,
-            record_names=batch_names
+            record_names=synced_names
         )
 
         total_synced += synced_count
